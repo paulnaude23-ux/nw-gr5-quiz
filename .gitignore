@@ -1,0 +1,4 @@
+node_modules/
+golf/dist/
+test-results/
+playwright-report/
