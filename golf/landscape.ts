@@ -1,13 +1,13 @@
 import { randomSource } from './course'
 
 // The menu is a single poster, recomposed for the viewport rather than cropped.
-export function landscape(canvas: HTMLCanvasElement) {
+export function landscape(canvas: HTMLCanvasElement, skyline = false) {
   const c = canvas.getContext('2d')!
   const { clientWidth: width, clientHeight: height } = canvas
   const dpr = Math.min(2, devicePixelRatio)
   canvas.width = width * dpr
   canvas.height = height * dpr
-  const scale = canvas.height / 900
+  const scale = canvas.height / (skyline ? 501 : 900)
   const w = canvas.width / scale
   const rand = randomSource(523)
   c.scale(scale, scale)
@@ -94,6 +94,7 @@ export function landscape(canvas: HTMLCanvasElement) {
       pine(x, y + 4, (11 + rand() * 26) * (1 + layer * 0.47), color)
     }
   }
+  if (skyline) return
   c.fillStyle = gradient(503, 650, '#9ce0dc', '#38acbc', '#227e96')
   c.fillRect(0, 503, w, 180)
   for (let i = 0; i < 205; i++) {

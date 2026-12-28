@@ -5,10 +5,11 @@ Vite serves the game at the server root. The existing quiz in `../index.html` is
 `npm run build` type-checks the sources and writes a static, relative-path build to `golf/dist/`.
 Use `npm run preview` to try that production build.
 
-Pull anywhere on the course **away** from your target and release. Return to the starting
-point to cancel. Tap any club to change the suggested shot. Dots show nominal carry or
-flat-green putting range; allow for wind in flight, bounce and roll after landing, and
-the animated downhill arrows on the green.
+Choose a club before each shot. The star marks the suggested club. Swipe **down** on the
+course to set power, slide left or right to aim, then swipe **up** in the same gesture to
+strike. Lift before the upswing to cancel. Dots show nominal carry or flat-green putting
+range; allow for wind in flight, bounce and roll after landing, and the animated downhill
+arrows on the green. The camera sits behind the ball and faces the cup.
 
 Nine-hole and daily records live in this browser under `pocket-links.v1`. Ghost mode
 replays the corresponding shot of your best completed round, falling back to the best

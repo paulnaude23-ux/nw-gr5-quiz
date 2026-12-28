@@ -33,13 +33,25 @@ export function suggest(surface: Lie, metres: number): Club {
   return metres <= range('Iron', surface) ? 'Iron' : 'Wood'
 }
 
-export function pull(dx: number, dy: number, max: number, club: Club) {
-  const size = Math.hypot(dx, dy)
-  if (size < 5) return null
-  // Give short putts enough finger travel for precise direction and distance.
-  const ratio = Math.min(1, (size - 4) / max)
+// Heading is clockwise from the top of the yardage map. Every address
+// starts facing the cup, even when playing back from beyond the green.
+export const heading = (ball: Point) => Math.atan2(-ball.x, ball.y)
+
+export type Swing = { depth: number; power: number; direction: Point; strike: boolean }
+
+export function swing(previous: Swing | null, dx: number, dy: number, max: number, club: Club, ball: Point): Swing | null {
+  // Freeze aim and power at the bottom of the backswing. A short reversal
+  // absorbs touch jitter; lifting without a forward stroke cancels.
+  if (previous && dy < previous.depth - 3) {
+    const threshold = Math.max(7, Math.min(44, previous.depth * 0.45))
+    return { ...previous, strike: previous.depth - dy >= threshold }
+  }
+  const depth = Math.max(previous?.depth ?? 0, dy)
+  if (depth < 10) return null
+  const ratio = Math.min(1, (depth - 4) / max)
   const power = club === 'Putter' || club === 'Wedge' ? ratio ** 2 : ratio
-  return { direction: { x: -dx / size, y: -dy / size }, power }
+  const angle = heading(ball) + Math.max(-1.25, Math.min(1.25, dx / max * 0.7))
+  return { depth, power, direction: { x: Math.sin(angle), y: -Math.cos(angle) }, strike: false }
 }
 
 // Power is linear in nominal carry (flat green roll for putter), not velocity.

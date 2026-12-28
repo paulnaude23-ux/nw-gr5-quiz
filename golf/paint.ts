@@ -1,5 +1,7 @@
-import { distance, green, inside, lie, randomSource, type Hole, type Oval } from './course'
-import { type Frame, type Shot, type pull, type Club, range } from './physics'
+import { distance, green, inside, lie, randomSource, type Hole, type Oval, type Point } from './course'
+import { clubs, type Frame, type Swing, type Club, range } from './physics'
+import { projection, type Camera } from './camera'
+import { drawBall, drawClub, pineSprite } from './sprites'
 
 type Context = CanvasRenderingContext2D
 const tau = Math.PI * 2
@@ -26,32 +28,7 @@ function clipOval(c: Context, o: Oval) {
   c.clip()
 }
 
-function tree(c: Context, x: number, y: number, r: number, rand: () => number) {
-  c.save()
-  c.translate(x, y)
-  c.scale(r, r)
-  c.shadowColor = '#083d2b80'
-  c.shadowBlur = 6
-  oval(c, '#093c297d', 0.6, 0.93, 1, 1.43, -0.63)
-  c.shadowBlur = 0
-  const hue = 111 + Math.floor(rand() * 42)
-  for (let i = 0; i < 3; i++) {
-    const radius = 0.68 - i * 0.23
-    for (let j = 0; j < 9; j++) {
-      const a = j * tau / 9 + i
-      const px = radius * Math.cos(a) - 0.09 * i
-      const py = radius * Math.sin(a) - 0.12 * i
-      const size = 0.28 + rand() * 0.19
-      const light = 19 + i * 6 - py * 5 + rand() * 5
-      oval(c, `hsl(${hue},51%,${light}%)`, px, py, size)
-      oval(c, `hsl(${hue - 10},49%,${light + 6}%)`, px - 0.05, py - 0.08, size * 0.8)
-    }
-  }
-  c.restore()
-}
-
-// Rasterize expensive grass, edges and foliage once per hole. The same atlas
-// is used by the camera and the mini-map.
+// Rasterize the surface once. The ground plane and overhead map share it.
 export function makeCourse(h: Hole) {
   const canvas = document.createElement('canvas')
   const c = canvas.getContext('2d')!
@@ -66,7 +43,7 @@ export function makeCourse(h: Hole) {
   c.translate(-left, -top)
   c.fillStyle = '#35834d'
   c.fillRect(left, top, width, height)
-  c.fillStyle = '#4a9b50'
+  c.fillStyle = '#519e40'
   c.fillRect(-h.bounds, -36, h.bounds * 2, h.tee.y + 66)
   c.strokeStyle = '#f8f6cc96'
   c.lineWidth = 0.42
@@ -118,15 +95,26 @@ export function makeCourse(h: Hole) {
     oval(c, '#275047', x + side * 4, y + 0.3, 0.87)
     oval(c, '#fffbe7', x + side * 4, y, 0.82)
   }
-  for (let i = 0; i < 780; i++) {
+  const trees = []
+  const sprites = [0, 1, 2].map(pineSprite)
+  for (let i = 0; i < 920; i++) {
     const x = left + rand() * width, y = top + rand() * height
     const r = 2 + rand() * 4.2
     if (distance({ x, y }, h.tee) < 11 + r || Math.abs(Math.abs(x) - h.bounds) < r) continue
     if (h.fairway.some(([fx, fy, fr]) => Math.hypot(x - fx, y - fy) < fr + 5 + r)) continue
     if ([...h.water, ...h.sand].some(([cx, cy, rx, ry, a]) => inside({ x, y }, [cx, cy, rx + r, ry + r, a]))) continue
-    tree(c, x, y, r, rand)
+    trees.push({ x, y, r, sprite: sprites[i % 3] })
+    c.shadowColor = '#083d2b77'
+    c.shadowBlur = 8
+    oval(c, '#0b452f66', x + r * 0.85, y + r * 0.6, r * 1.65, r * 0.82, 0.65)
+    c.shadowBlur = 0
   }
-  // Fade the edges into a seamless, subdued forest beyond the ropes.
+  // Fine turf gives the foreground texture as it approaches the camera.
+  for (let i = 0; i < 28000; i++) {
+    const x = (rand() - 0.5) * h.bounds * 2, y = rand() * (h.tee.y + 66) - 36
+    c.fillStyle = i % 2 ? '#f9ffb540' : '#1248292b'
+    c.fillRect(x, y, rand() * 0.44, 0.12)
+  }
   c.globalCompositeOperation = 'destination-out'
   for (const vertical of [true, false]) {
     const length = vertical ? height : width
@@ -138,33 +126,7 @@ export function makeCourse(h: Hole) {
     c.fillStyle = fade
     c.fillRect(left, top, width, height)
   }
-  const tile = document.createElement('canvas')
-  tile.width = tile.height = 640
-  const fc = tile.getContext('2d')!
-  fc.fillStyle = '#35834d'
-  fc.fillRect(0, 0, 640, 640)
-  for (let i = 0; i < 86; i++) {
-    const x = rand() * 640, y = rand() * 640, r = 16 + rand() * 31
-    const seed = rand() * 10000
-    for (const dx of [-640, 0, 640]) for (const dy of [-640, 0, 640]) {
-      if (x + dx > -120 && x + dx < 760 && y + dy > -120 && y + dy < 760)
-        tree(fc, x + dx, y + dy, r, randomSource(seed))
-    }
-  }
-  fc.fillStyle = '#0b4436b8'
-  fc.fillRect(0, 0, 640, 640)
-  const forest = c.createPattern(tile, 'repeat')!
-  forest.setTransform(new DOMMatrix().scale(0.125))
-  return { canvas, forest, left, top, width, height }
-}
-
-export type Camera = { x: number; y: number; zoom: number }
-export function targetCamera(h: Hole, ball: Frame, width: number, height: number, flying: boolean): Camera {
-  const putting = lie(h, ball) === 'Green' && !flying
-  const usable = Math.max(height * 0.42, height - 315)
-  const zoom = Math.min(width * 0.75 / (Math.abs(ball.x) + 11),
-    usable / (Math.abs(ball.y) + (putting ? 9 : 14)), putting ? 31 : 14)
-  return { x: ball.x / 2, y: ball.y / 2 + (height <= 560 ? 0 : 15) / zoom, zoom: flying ? Math.min(zoom, 8) : zoom }
+  return { canvas, trees, density, left, top, width, height }
 }
 
 type View = {
@@ -172,35 +134,22 @@ type View = {
   atlas: ReturnType<typeof makeCourse>
   ball: Frame
   camera: Camera
-  aim: ReturnType<typeof pull>
-  club: Club
+  aim: Swing | null
+  club: Club | null
+  travel: number
   ghost: Frame[] | null
-  trail: Shot['frames']
+  trail: Frame[]
   time: number
   shake: number
 }
 
-function contours(c: Context, h: Hole, time: number) {
-  c.save()
-  clipOval(c, green)
-  c.rotate(Math.atan2(h.slope.y, h.slope.x))
-  for (let y = -16; y <= 16; y += 3.5) {
-    line(c, '#34783726', 0.058, -18, y, 18, y)
-    for (let x = -20; x < 18; x += 4) {
-      const p = x + time * 1.25 % 4
-      line(c, '#2b72367a', 0.105, p - 0.31, y - 0.22, p, y, p - 0.31, y + 0.22)
-      oval(c, '#36763445', p - 0.54, y, 0.075)
-    }
-  }
-  c.restore()
-}
-
 function flag(c: Context, zoom: number, time: number) {
   c.save()
-  c.scale(1 / zoom, 1 / zoom)
-  const radius = Math.max(5, 0.48 * zoom)
+  const radius = Math.min(26, Math.max(5, 0.48 * zoom))
   oval(c, '#f0ffb9', 0, 0, radius + 2, radius * 0.64 + 2)
   oval(c, '#153f2e', 0, 0, radius, radius * 0.64)
+  const scale = Math.min(2, Math.max(0.95, zoom * 0.05))
+  c.scale(scale, scale)
   line(c, '#1840264d', 3, 0, 0, 27, 14)
   line(c, '#284b38', 3.8, 0, 0, 0, -51)
   line(c, '#ffffff', 2, -0.5, -2, -0.5, -51)
@@ -220,81 +169,124 @@ function flag(c: Context, zoom: number, time: number) {
 
 export function draw(c: Context, view: View, width: number, height: number) {
   if (!width || !height) return
-  const { h, atlas, ball, camera, aim, club, ghost, trail, time, shake } = view
-  const { zoom } = camera
-  c.save()
-  c.translate(width / 2 + shake * Math.sin(time * 170), height / 2 + shake * Math.cos(time * 201))
-  c.scale(zoom, zoom)
-  c.translate(-camera.x, -camera.y)
-  c.fillStyle = atlas.forest
-  c.fillRect(camera.x - (width / 2 + 6) / zoom, camera.y - (height / 2 + 6) / zoom, (width + 12) / zoom, (height + 12) / zoom)
-  c.drawImage(atlas.canvas, atlas.left, atlas.top, atlas.width, atlas.height)
+  const { h, atlas, ball, camera, aim, club, travel, ghost, trail, time, shake } = view
+  const { project, matrix } = projection(camera, width, height, shake * Math.sin(time * 170), shake * Math.cos(time * 201))
+  const transform = `matrix3d(${matrix(atlas.left, atlas.top, atlas.density).join(',')})`
+  if (atlas.canvas.style.transform !== transform) atlas.canvas.style.transform = transform
+  c.clearRect(0, 0, width, height)
+  const surface = lie(h, ball)
+  const cup = project({ x: 0, y: 0 })
+  const ground = project({ x: ball.x, y: ball.y })
+  const center = project(ball)
+  const screen = (p: ReturnType<typeof project>) => p.depth > 0 && p.y > 0.235 * height && p.y < height
+
   for (const o of h.water) {
-    c.save()
-    clipOval(c, o)
     for (let i = 1; i <= 72; i++) {
       const x = o[0] + Math.sin(23 * i) * o[2] + Math.sin(i + time) * 1.7
       const y = o[1] + Math.cos(17 * i) * o[3]
+      if (!inside({ x, y }, o)) continue
+      const p = project({ x, y })
+      if (!screen(p)) continue
       c.globalAlpha = 0.3 + 0.22 * Math.sin(i + time * 2.5)
-      oval(c, '#dffff5', x, y, 1.3 + Math.cos(i + time), 0.16)
+      oval(c, '#dffff5', p.x, p.y, p.scale * (0.86 + 0.6 * Math.cos(i + time)), 0.85)
     }
+    c.globalAlpha = 1
+  }
+  // Sort billboards by camera depth. Fade foliage between the golfer and
+  // the target so a ball in the rough is still playable.
+  const trees = atlas.trees.map(tree => ({ ...project(tree), tree }))
+    .filter(p => p.depth > 0 && p.y >= height * 0.234 && p.y < height * 1.25
+      && Math.abs(p.x - width / 2) < width / 2 + p.tree.r * p.scale)
+    .sort((a, b) => b.depth - a.depth)
+  for (const p of trees) {
+    const r = p.tree.r * p.scale * 0.86
+    const top = p.y - 4 * r
+    const inLane = Math.abs(p.x - width / 2) < r + 56 && top < ground.y + 12 && p.y > cup.y - 8
+    const nearBall = p.depth < camera.back + 8 && Math.abs(p.x - ground.x) < r + 28
+    c.globalAlpha = inLane || nearBall ? 0.12 : Math.min(1, Math.max(0, (p.y / height - 0.234) * 32))
+    c.drawImage(p.tree.sprite, p.x - r, top, r * 2, 4 * r)
+  }
+  c.globalAlpha = 1
+  if (surface === 'Green' && !trail.length) {
+    for (let x = -15; x <= 15; x += 2.5) for (let y = -12; y <= 13; y += 2.5) {
+      const t = (time * 0.46) % 1
+      const pos = { x: x + h.slope.x * t * 3, y: y + h.slope.y * t * 3 }
+      if (!inside(pos, green)) continue
+      const p = project(pos)
+      if (!screen(p)) continue
+      const to = project({ x: pos.x + h.slope.x, y: pos.y + h.slope.y })
+      c.save()
+      c.translate(p.x, p.y)
+      c.rotate(Math.atan2(to.y - p.y, to.x - p.x))
+      c.globalAlpha = 0.23 + Math.sin(t * Math.PI) * 0.34
+      line(c, '#2c6b30', 1.8, -6, -4, 0, 0, -6, 4)
+      line(c, '#2c6b30', 1.4, -14, 0, -1, 0)
+      c.restore()
+    }
+  }
+  if (screen(cup)) {
+    c.save()
+    c.translate(cup.x, cup.y)
+    flag(c, cup.scale, time)
     c.restore()
   }
-  if (lie(h, ball) === 'Green' && !trail.length) contours(c, h, time)
-  flag(c, zoom, time)
   if (ghost?.length) {
     c.save()
     c.globalAlpha = 0.37
     c.beginPath()
-    for (const f of ghost) c.lineTo(f.x, f.y - f.z * 0.32)
+    for (const f of ghost) {
+      const p = project(f)
+      if (p.depth > 0) c.lineTo(p.x, p.y)
+    }
     c.strokeStyle = '#e4ffff'
-    c.lineWidth = 2.6 / zoom
+    c.lineWidth = 2.6
     c.stroke()
-    const f = ghost[Math.floor(time * 24) % ghost.length]
-    oval(c, '#ffffff', f.x, f.y - f.z * 0.32, 8 / zoom)
+    const f = project(ghost[Math.floor(time * 24) % ghost.length])
+    if (f.depth > 0) oval(c, '#ffffff', f.x, f.y, 8)
     c.restore()
   }
-  if (aim) {
-    const length = range(club, lie(h, ball)) * aim.power
+  if (aim && club) {
+    const length = range(club, surface) * aim.power
     const { x, y } = aim.direction
-    for (let i = 12 / zoom; i < length; i += 11 / zoom) {
-      oval(c, '#25522b88', ball.x + i * x, ball.y + i * y + 1.3 / zoom, 2.7 / zoom)
-      oval(c, '#fffefa', ball.x + i * x, ball.y + i * y, 2.45 / zoom)
+    const rise = Math.tan(clubs[club].loft * Math.PI / 180) * length
+    let prev: Point = ground
+    for (let i = 1; i < 360; i++) {
+      const t = i / 360
+      const p = project({ x: ball.x + length * t * x, y: ball.y + length * t * y, z: rise * t * (1 - t) })
+      if (p.depth < 0 || distance(p, prev) < 12) continue
+      oval(c, '#25522b88', p.x, p.y + 1.3, 3.2)
+      oval(c, '#fffefa', p.x, p.y, 2.9)
+      prev = p
     }
-    c.beginPath()
-    c.arc(ball.x + length * x, ball.y + length * y, 8 / zoom, 0, tau)
+    const target = project({ x: ball.x + length * x, y: ball.y + length * y })
+    oval(c, '#ffdb4273', target.x, target.y, 13, 6)
     c.strokeStyle = '#fff'
-    c.lineWidth = 2 / zoom
+    c.lineWidth = 2
     c.stroke()
   }
   for (let i = 0; i < trail.length; i++) {
-    const p = trail[i]
-    oval(c, '#ffffff77', p.x, p.y - p.z * 0.32, (i + 1) / trail.length * 4 / zoom)
+    const p = project(trail[i])
+    if (p.depth > 0) oval(c, '#ffffff77', p.x, p.y, (i + 1) / trail.length * 5)
   }
-  c.translate(ball.x, ball.y)
-  c.scale(1 / zoom, 1 / zoom)
-  const r = 7.7 + Math.min(4, ball.z * 0.19)
-  oval(c, '#10372068', 2 + ball.z * 0.5, 4, 8, 5)
-  c.translate(0, -ball.z * zoom * 0.32)
-  if (!trail.length && !aim) {
-    c.beginPath()
-    c.arc(0, 0, r + 7 + Math.sin(time * 3) * 2, 0, tau)
-    c.lineWidth = 1.7
-    c.strokeStyle = '#ffffffb0'
-    c.stroke()
+  const size = Math.min(26, height * 0.029, width * 0.057)
+  const radius = trail.length ? size * 0.47 : size
+  const tee = surface === 'Tee' && !trail.length
+  oval(c, '#123a266b', ground.x + radius * 0.45 + ball.z, ground.y, radius * 1.18, radius * 0.38)
+  const ballY = center.y - radius * (tee ? 1.86 : 0.95)
+  drawBall(c, center.x, ballY, radius, tee)
+  if (club && travel > -1.25) {
+    drawClub(c, club, center.x, ballY, size, travel)
   }
-  oval(c, '#14462e85', 0, 0.6, r + 1.3)
-  oval(c, '#c1d6df', 0, 0, r)
-  oval(c, '#fff', -1.1, -1.6, r * 0.85)
-  c.restore()
+  const wx = Math.cos(camera.yaw) * h.wind.x + Math.sin(camera.yaw) * h.wind.y
+  const wy = -Math.sin(camera.yaw) * h.wind.x + Math.cos(camera.yaw) * h.wind.y
   for (let i = 0; i < 23; i++) {
-    const x = (i * 238.4 + time * h.wind.x * 11 + width * 999) % width
-    const y = (i * 107.8 + time * h.wind.y * 11 + height * 999) % height
-    line(c, '#ffffcd57', 1.45, x, y, x + h.wind.x * 2, y + h.wind.y * 2)
+    const x = (i * 238.4 + time * wx * 11 + width * 999) % width
+    const y = (i * 107.8 + time * wy * 11 + height * 999) % height
+    line(c, '#ffffcd57', 1.45, x, y, x + wx * 2, y + wy * 2)
   }
 }
 
-export function minimap(c: Context, { h, ball, atlas }: View) {
+export function minimap(c: Context, { h, ball, atlas, aim, club }: View) {
   const { width, height } = c.canvas
   const z = Math.min(width / (2 * h.bounds), height / (h.tee.y + 48))
   c.save()
@@ -303,6 +295,12 @@ export function minimap(c: Context, { h, ball, atlas }: View) {
   c.translate(width / 2, (height - h.tee.y * z) / 2)
   c.scale(z, z)
   c.drawImage(atlas.canvas, atlas.left, atlas.top, atlas.width, atlas.height)
+  if (aim && club) {
+    const carry = range(club, lie(h, ball)) * aim.power
+    const x = ball.x + aim.direction.x * carry, y = ball.y + aim.direction.y * carry
+    line(c, '#fffefa', 3 / z, ball.x, ball.y, x, y)
+    oval(c, '#ffdb42', x, y, 10 / z)
+  }
   oval(c, '#fff', 0, 0, 9 / z)
   oval(c, '#ff4b2e', 0, 0, 6 / z)
   oval(c, '#123a30', ball.x, ball.y, 10 / z)

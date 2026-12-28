@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowRight, ArrowUpRight, CalendarDays, Check, ChevronRight, CircleHelp, Copy, Flag,
-  Flame, Ghost, House, Menu, MoveDown, TableProperties, Trophy, Volume2, VolumeX, X,
+  Flame, Ghost, House, Menu, ArrowDownUp, Star, TableProperties, Trophy, Volume2, VolumeX, X,
 } from 'lucide-react'
 import '@fontsource/lilita-one/latin-400.css'
 import '@fontsource-variable/nunito'
 import './style.css'
-import { dailyHole, distance, holes, lie, type Hole } from './course'
-import { clubs, metres, range, suggest, type Club, type Shot } from './physics'
+import { dailyHole, distance, holes, lie } from './course'
+import { clubs, heading, metres, range, suggest, type Club, type Shot } from './physics'
 import { complete, readRecords, replay, save, scoreName, shareResult, streak, total, utcDay, type Records } from './records'
 import { landscape } from './landscape'
 import { Field } from './Field'
@@ -41,8 +41,9 @@ function Help({ close }: { close: () => void }) {
   return <Dialog label="How to play" close={close}>
     <h2>How to play</h2>
     <div className="instructions">
-      <p><b>Pull back anywhere</b> on the course, then release. Pull farther for more power. Slide back to your starting point to cancel.</p>
-      <p><b>Tap a club</b> to override the suggestion. Dots show carry before wind, bounce and roll. Wood runs low, Iron flies higher, and Wedge clears hazards and escapes sand.</p>
+      <p><b>Choose a club</b> before each shot. The star marks the suggested club. Wood runs low, Iron flies higher, and Wedge escapes sand.</p>
+      <p><b>Swipe down</b> anywhere on the course for power. Slide left or right to aim. Dots show carry before wind, bounce and roll.</p>
+      <p><b>Swipe back up</b> without lifting to hit. Lift before the upswing to cancel. The camera starts each shot facing the cup.</p>
       <p><b>Read the green.</b> Arrows flow downhill. Aim uphill to allow for break. The putter meter shows flat-ground roll.</p>
       <p><b>Water or out of bounds?</b> Add one stroke. Drop at the bank for water or replay from your last spot for out of bounds.</p>
       <p><b>Ghost</b> shows the matching shot from your best round, or your best finish on that hole until you complete nine.</p>
@@ -110,8 +111,25 @@ function Feedback({ text }: { text: string }) {
   return show && <div role="status" className="feedback">{text}</div>
 }
 
-function initialClub(h: Hole) {
-  return suggest('Tee', distance(h.tee))
+function ClubIcon({ name }: { name: Club }) {
+  return <svg viewBox="0 0 48 40" className="club-icon" aria-hidden="true">
+    <path d="M16 29L35 3" stroke="#142e37" strokeWidth="6" strokeLinecap="round" />
+    <path d="M16 29L35 3" stroke="#e3ecf2" strokeWidth="3" strokeLinecap="round" />
+    <path d="M29 11L35 3" stroke="#385367" strokeWidth="5" strokeLinecap="round" />
+    <g stroke="#112f36" strokeWidth="2" strokeLinejoin="round">
+      {name === 'Wood' && <>
+        <path d="M18 23C1 18 1 37 12 37H24Q34 37 29 28Q26 23 18 23" fill="#28485a" />
+        <path d="M8 31Q19 30 28 28L28 34Q26 37 11 36Z" fill="#cedde0" />
+      </>}
+      {name === 'Iron' && <path d="M18 23L33 20Q39 20 36 29L33 36H13Q6 36 18 23Z" fill="#c7d8e1" />}
+      {name === 'Wedge' && <path d="M18 23Q23 17 32 16Q40 18 32 35L15 36Q9 35 18 23Z" fill="#e1eaf0" />}
+      {(name === 'Iron' || name === 'Wedge') && <path d="M20 27H31M18 31H30" strokeWidth="1.5" />}
+      {name === 'Putter' && <>
+        <path d="M15 25H36L39 29V36H11V29Z" fill="#e5edf0" />
+        <path d="M12 31H38V36H12Z" fill="#e55b36" />
+      </>}
+    </g>
+  </svg>
 }
 
 function App() {
@@ -124,12 +142,13 @@ function App() {
   const [shots, setShots] = useState<Shot[]>([])
   const [moving, setMoving] = useState(false)
   const [liveDistance, setLiveDistance] = useState('')
-  const [club, setClub] = useState<Club>('Iron')
+  const [club, setClub] = useState<Club | null>(null)
   const [notice, setNotice] = useState({ key: 0, text: '' })
   const daily = useMemo(() => day ? dailyHole(day) : null, [day])
   const h = daily ?? holes[number]
   const ball = shots.at(-1)?.end ?? h.tee
   const surface = lie(h, ball)
+  const recommended = suggest(surface, distance(ball))
   const strokes = shots.reduce((sum, s) => sum + (s.penalty ? 2 : 1), 0) + Number(moving)
   const best = (daily ? null : records.round[number]) ?? records.holes[day || String(number + 1)]
   const finished = shots.at(-1)?.sunk
@@ -143,7 +162,7 @@ function App() {
     setDay(date)
     setMode(date ? 'daily' : 'nine')
     setShots([])
-    setClub(initialClub(date ? dailyHole(date) : holes[index]))
+    setClub(null)
     setDialog(null)
     setNotice({ key: 0, text: '' })
     if (!records.muted) unlock()
@@ -166,7 +185,7 @@ function App() {
       setDialog('finish')
       navigator.vibrate?.([12, 38, 12])
     } else {
-      setClub(suggest(lie(h, shot.end), distance(shot.end)))
+      setClub(null)
       if (shot.penalty) notify(shot.events.at(-1)?.type === 'water' ? 'Water • +1 stroke • Dropped at bank' : 'Out of bounds • +1 stroke • Replay')
       else if (lie(h, shot.end) === 'Sand') notify('Bunker • Use a wedge to lift out')
     }
@@ -198,6 +217,7 @@ function App() {
       </section>
     </> : <>
       <Field key={`${mode}-${number}-${day}`} hole={h} start={ball} club={club} muted={records.muted}
+        onNeedClub={() => notify('Tap a club below to start your swing')}
         blocked={!!dialog || moving} ghost={records.ghost ? best?.paths[shots.length] ?? null : null}
         onStrike={() => { setLiveDistance(metres(ball)); setMoving(true) }}
         onDistance={setLiveDistance} onFinish={finish} />
@@ -212,7 +232,7 @@ function App() {
         {sound}
       </header>
       <div className="side">
-        <div className="wind" aria-label="Wind"><ArrowUpRight style={{ transform: `rotate(${Math.atan2(h.wind.y, h.wind.x) + Math.PI / 4}rad)` }} />
+        <div className="wind" aria-label="Wind"><ArrowUpRight style={{ transform: `rotate(${Math.atan2(h.wind.y, h.wind.x) + Math.PI / 4 - heading(ball)}rad)` }} />
           {Math.round(distance(h.wind))} m/s</div>
         <button className="circle" aria-label="Ghost replay" aria-pressed={records.ghost}
           onClick={() => {
@@ -224,11 +244,15 @@ function App() {
       </div>
       {notice.text && <Feedback key={notice.key} text={notice.text} />}
       <footer>
-        <div className="hint">{moving ? 'Shot in play' : shots.length === 0
-          ? <><MoveDown size={17} /> Pull back anywhere to swing</>
-          : surface === 'Green' ? 'Green • Arrows point downhill' : `${surface} • ${h.name}`}</div>
-        <div className="clubs">{(Object.keys(clubs) as Club[]).map(name =>
-          <button disabled={moving} key={name} aria-pressed={club === name} onClick={() => setClub(name)}>
+        <div className="hint">{moving ? 'Shot in play' : club
+          ? <><ArrowDownUp size={18} /> Down for power · Up to hit</>
+          : <>{surface} · Choose a club</>}</div>
+        <div className="clubs" role="group" aria-label="Choose a club">{(Object.keys(clubs) as Club[]).map(name =>
+          <button disabled={moving} key={name} aria-pressed={club === name}
+            aria-label={`${name}, ${Math.round(range(name, surface))} m${recommended === name ? ', suggested' : ''}`}
+            onClick={() => { setClub(name); setNotice(n => ({ ...n, text: '' })) }}>
+            {recommended === name && <Star className="suggested" size={15} fill="currentColor" />}
+            <ClubIcon name={name} />
             {name}<small>{Math.round(range(name, surface))} m</small>
           </button>)}</div>
       </footer>

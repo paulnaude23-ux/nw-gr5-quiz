@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { dailyHole, distance, holes, lie, type Hole, type Point } from '../golf/course.ts'
+import { heading, range, simulate, suggest, type Club } from '../golf/physics.ts'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
@@ -9,26 +11,109 @@ test.afterEach(async ({ page }) => {
   expect((await page.consoleMessages()).filter(m => m.type() === 'error')).toEqual([])
 })
 
-async function touch(page: Page) {
-  const cdp = await page.context().newCDPSession(page)
-  return async (type: 'touchStart' | 'touchMove' | 'touchCancel' | 'touchEnd', dx = 0, dy = 0) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type, touchPoints: type === 'touchStart' || type === 'touchMove' ? [{ x: 164 + dx, y: 387 + dy }] : [],
-    })
+type Stroke = { club: Club; power: number; aim: number }
+
+function plan(hole: Hole, start: Point): Stroke {
+  const surface = lie(hole, start)
+  const dist = distance(start)
+  const club = suggest(surface, dist)
+  const reach = range(club, surface)
+  const target = Math.min(1, Math.max(0.08, dist / reach))
+  const powers = club === 'Putter'
+    ? Array.from({ length: 36 }, (_, i) => Math.min(1, Math.max(0.06, target * (0.72 + i * 0.02))))
+    : [1, 0.96, 0.92, 0.88, target, Math.min(1, target + 0.08), Math.min(1, target + 0.14)]
+  const aims = Array.from({ length: club === 'Putter' ? 21 : 17 }, (_, i) => (i - (club === 'Putter' ? 10 : 8)) * 0.03)
+  let best: Stroke & { score: number } | null = null
+  for (const power of powers) {
+    for (const aim of aims) {
+      const angle = heading(start) + aim
+      const shot = simulate(hole, start, club, { x: Math.sin(angle), y: -Math.cos(angle) }, power)
+      const score = shot.sunk ? -1 : shot.penalty ? 999 : distance(shot.end)
+      if (!best || score < best.score) best = { club, power, aim, score }
+      if (shot.sunk) return { club, power, aim }
+    }
+  }
+  return best!
 }
 
-test('touch capture, max power, cancellation and one-tap controls', async ({ page }) => {
-  await page.getByText('Play 9 Holes').tap()
-  const send = await touch(page)
-  await page.getByText('Wood').tap()
+async function fieldBox(page: Page) {
+  const box = await page.locator('.field').boundingBox()
+  if (!box) throw new Error('course canvas missing')
+  return box
+}
+
+function swipeMax(box: { width: number; height: number }) {
+  return Math.min(186, box.height * 0.21, box.width * 0.4)
+}
+
+function swipeFor(club: Club, power: number, aim: number, max: number) {
+  const ratio = club === 'Putter' || club === 'Wedge' ? Math.sqrt(power) : power
+  return { dx: aim / 0.7 * max, depth: Math.max(12, ratio * max + 4) }
+}
+
+async function chooseClub(page: Page, club: Club) {
+  await page.getByRole('button', { name: new RegExp(`^${club},`) }).tap()
+}
+
+async function touchSwing(page: Page, club: Club, power: number, aim: number, strike = true) {
+  await chooseClub(page, club)
+  const box = await fieldBox(page)
+  const { dx, depth } = swipeFor(club, power, aim, swipeMax(box))
+  const x = 164, y = 360
+  const cdp = await page.context().newCDPSession(page)
+  const send = (type: 'touchStart' | 'touchMove' | 'touchCancel' | 'touchEnd', px = x, py = y) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchStart' || type === 'touchMove' ? [{ x: px, y: py }] : [],
+    })
   await send('touchStart')
-  await send('touchMove', 0, 300)
-  await expect(page.locator('.meter')).toContainText('100% power')
+  await send('touchMove', x + dx, y + depth)
+  await expect(page.locator('.meter')).toBeVisible()
+  if (!strike) {
+    await send('touchEnd')
+    return
+  }
+  await send('touchMove', x + dx, y + depth - Math.max(48, depth * 0.5))
+}
+
+async function mouseSwing(page: Page, club: Club, power: number, aim: number) {
+  await page.getByRole('button', { name: new RegExp(`^${club},`) }).click()
+  const box = await fieldBox(page)
+  const { dx, depth } = swipeFor(club, power, aim, swipeMax(box))
+  const x = box.x + box.width / 2, y = box.y + box.height * 0.42
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + dx, y + depth, { steps: 10 })
+  await expect(page.locator('.meter')).toBeVisible()
+  await page.mouse.move(x + dx, y + depth - Math.max(48, depth * 0.5), { steps: 8 })
+  await page.mouse.up()
+}
+
+async function waitForShot(page: Page) {
+  await page.waitForFunction(() => document.querySelector('header button:disabled') === null
+    && document.querySelector('.meter') === null, undefined, { timeout: 7500 })
+}
+
+test('club choice, swipe power, cancellation and one-tap controls', async ({ page }) => {
+  await page.getByText('Play 9 Holes').tap()
+  await expect(page.getByText('Choose a club')).toBeVisible()
+  await page.locator('.field').tap()
+  await expect(page.getByRole('status')).toContainText('Tap a club')
+  await chooseClub(page, 'Wood')
+  const box = await fieldBox(page)
+  const max = swipeMax(box)
+  const cdp = await page.context().newCDPSession(page)
+  const send = (type: 'touchStart' | 'touchMove' | 'touchCancel' | 'touchEnd', dx = 0, dy = 0) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchStart' || type === 'touchMove' ? [{ x: 164 + dx, y: 360 + dy }] : [],
+    })
+  await send('touchStart')
+  await send('touchMove', 0, max + 20)
+  await expect(page.locator('.meter')).toContainText('100%')
+  await expect(page.locator('.meter')).toContainText('Swipe up')
   await send('touchCancel')
   await expect(page.locator('.meter')).toHaveCount(0)
   await send('touchStart')
-  await send('touchMove', 100, 0)
-  await send('touchMove', 1, 1)
+  await send('touchMove', 0, 90)
   await send('touchEnd')
   await expect(page.locator('.hud b').nth(2)).toHaveText('0')
   expect(await page.evaluate(() => [scrollX, scrollY, visualViewport?.scale])).toEqual([0, 0, 1])
@@ -38,47 +123,43 @@ test('touch capture, max power, cancellation and one-tap controls', async ({ pag
 })
 
 test('plays all nine via touchscreen, records the score and restores ghost paths', async ({ page }) => {
-  // CSS-pixel drag offsets from the middle of the course, not the ball.
-  const round = [
-    [[-2, 128]], [[2, 159]], [[14, 93], [29, 65]],
-    [[-22, 161], [18, 92]], [[3, 102]], [[0, 160], [-71, -13]],
-    [[-13, 121], [-31, 64]], [[11, 165], [24, 154], [24, 83]], [[8, 120]],
-  ]
   await page.getByText('Play 9 Holes').tap()
-  const send = await touch(page)
-  for (const [i, hole] of round.entries()) {
+  let total = 0
+  for (const [i, hole] of holes.entries()) {
     await expect(page.locator('.hud b').first()).toHaveText(`${i + 1}/9`)
-    for (const [dx, dy] of hole) {
-      await send('touchStart')
-      await send('touchMove', dx, dy)
-      await expect(page.locator('.meter')).toBeVisible()
-      await send('touchEnd')
-      await page.waitForFunction(() => document.querySelector('header button:disabled') === null
-        && document.querySelector('.meter') === null, undefined, { timeout: 7500 })
+    let start = hole.tee
+    let strokes = 0
+    while (strokes < 8) {
+      const next = plan(hole, start)
+      const angle = heading(start) + next.aim
+      const shot = simulate(hole, start, next.club, { x: Math.sin(angle), y: -Math.cos(angle) }, next.power)
+      await touchSwing(page, next.club, next.power, next.aim)
+      strokes += shot.penalty ? 2 : 1
+      await waitForShot(page)
+      if (shot.sunk) break
+      start = shot.end
     }
-    await expect(page.getByRole('dialog')).toContainText(`Hole ${i + 1} · ${hole.length} stroke`)
-    await expect(page.locator('.confetti')).toBeAttached()
+    total += strokes
+    await expect(page.getByRole('dialog')).toContainText(`Hole ${i + 1} · ${strokes} stroke`)
+    if (strokes < hole.par) await expect(page.locator('.confetti')).toBeAttached()
     await page.getByText(i === 8 ? 'Final scorecard' : 'Next hole').tap()
   }
   await expect(page.locator('tbody tr')).toHaveCount(9)
-  await expect(page.locator('tfoot')).toContainText('15')
+  await expect(page.locator('tfoot')).toContainText(String(total))
   await page.reload()
-  await expect(page.locator('.records')).toContainText('Best: 15')
+  await expect(page.locator('.records')).toContainText(`Best: ${total}`)
   await page.getByText('Play 9 Holes').tap()
   await page.getByLabel('Ghost replay').tap()
   await expect(page.getByRole('status')).toContainText('Best round')
-  expect(await page.evaluate(() => JSON.parse(localStorage['pocket-links.v1']).round[7].paths.length)).toBe(3)
+  expect(await page.evaluate(() => JSON.parse(localStorage['pocket-links.v1']).round[7].paths.length)).toBeGreaterThan(0)
 })
 
-test('mouse release, daily clipboard and repeat-day persistence', async ({ page }) => {
+test('mouse swing, daily clipboard and repeat-day persistence', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-28T12:00:00Z'))
+  const daily = dailyHole('2026-12-28')
   for (let play = 0; play < 2; play++) {
     await page.getByText('Daily Hole').click()
-    await page.mouse.move(207, 329)
-    await page.mouse.down()
-    await page.mouse.move(204, 464, { steps: 10 })
-    await expect(page.locator('.meter')).toContainText('Carry')
-    await page.mouse.up()
+    await mouseSwing(page, 'Iron', 0.83, 4 * Math.PI / 180)
     await expect(page.getByText('Hole-in-One!')).toBeVisible()
     await page.getByText('Share Result').click()
     await expect(page.getByText('Copied!')).toBeVisible()
@@ -87,4 +168,5 @@ test('mouse release, daily clipboard and repeat-day persistence', async ({ page 
     await page.reload()
     await expect(page.locator('.records')).toContainText('Streak: 1')
   }
+  expect(daily.par).toBe(3)
 })

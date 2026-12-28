@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { dailyHole, distance, holes, lie, pin, type Hole } from '../golf/course.ts'
-import { pull, range, simulate, suggest } from '../golf/physics.ts'
+import { heading, range, simulate, suggest, swing } from '../golf/physics.ts'
 import { complete, readRecords, replay, scoreName, shareResult, streak } from '../golf/records.ts'
 
 const flat: Hole = { ...holes[0], wind: pin, slope: pin, water: [], sand: [], tee: { x: 0, y: 128 } }
@@ -22,12 +22,23 @@ test('all nine tees and a year of repeatable UTC dailies have playable endpoints
   }
 })
 
-test('slingshot inverts drag, clamps power, rejects taps and gives short putts finer control', () => {
-  assert.equal(pull(3, -2, 160, 'Iron'), null)
-  const max = pull(300, -400, 160, 'Wood')!
-  assert.deepEqual(max, { direction: { x: -0.6, y: 0.8 }, power: 1 })
-  assert.equal(pull(0, 84, 160, 'Putter')?.power, 0.25)
-  assert.equal(pull(0, 84, 160, 'Iron')?.power, 0.5)
+test('swing uses downward travel for power, sideways aim, and an upswing to strike', () => {
+  const tee = { x: 0, y: 128 }
+  assert.equal(swing(null, 3, 6, 160, 'Iron', tee), null)
+  const loaded = swing(null, 0, 164, 160, 'Wood', tee)!
+  assert.equal(loaded.power, 1)
+  assert.equal(loaded.strike, false)
+  assert.ok(Math.abs(loaded.direction.x) < 1e-9 && loaded.direction.y === -1)
+  assert.equal(swing(null, 0, 84, 160, 'Putter', tee)?.power, 0.25)
+  assert.equal(swing(null, 0, 84, 160, 'Iron', tee)?.power, 0.5)
+  const aimed = swing(null, 80, 84, 160, 'Iron', tee)!
+  assert.ok(aimed.direction.x > 0.2)
+  const held = swing(loaded, 0, 164, 160, 'Wood', tee)!
+  assert.equal(held.strike, false)
+  const struck = swing(loaded, 0, 110, 160, 'Wood', tee)!
+  assert.equal(struck.strike, true)
+  assert.equal(struck.power, 1)
+  assert.ok(Math.abs(heading(tee)) < 1e-9)
   assert.equal(suggest('Rough', 130), 'Wood')
   assert.equal(suggest('Fairway', 130), 'Iron')
   assert.equal(suggest('Sand', 180), 'Wedge')
