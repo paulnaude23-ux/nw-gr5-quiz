@@ -1,0 +1,77 @@
+import { distance, type Hole } from './course.ts'
+import type { Frame, Shot } from './physics.ts'
+
+type Replay = { strokes: number; paths: Frame[][] }
+export type Records = {
+  best: number | null
+  streak: number
+  day: string
+  muted: boolean
+  ghost: boolean
+  holes: Record<string, Replay>
+  round: Replay[]
+}
+
+const storageKey = 'pocket-links.v1'
+const empty: Records = { best: null, streak: 0, day: '', muted: false, ghost: false, holes: {}, round: [] }
+
+export function readRecords(): Records {
+  try {
+    const stored = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
+    if (stored?.holes && Array.isArray(stored.round)) return { ...empty, ...stored }
+  } catch { /* Storage can be disabled in private browsing. */ }
+  return empty
+}
+
+export function save(records: Records) {
+  try { localStorage.setItem(storageKey, JSON.stringify(records)) } catch { /* Session-only play. */ }
+}
+
+export const utcDay = () => new Date().toISOString().slice(0, 10)
+
+export function streak(records: Records, day: string) {
+  return Date.parse(day) - Date.parse(records.day) <= 86400000 ? records.streak : 0
+}
+
+export const total = (scores: Replay[]) => scores.reduce((sum, s) => sum + s.strokes, 0)
+
+export function complete(records: Records, round: Replay[], day: string): Records {
+  const result = round[round.length - 1]
+  const key = day || String(round.length)
+  const next = { ...records, holes: { ...records.holes } }
+  if (!next.holes[key] || result.strokes < next.holes[key].strokes) next.holes[key] = result
+  if (day && day !== records.day) {
+    next.streak = streak(records, day) + 1
+    next.day = day
+    delete next.holes[records.day]
+  }
+  if (!day && round.length === 9 && (records.best === null || total(round) < records.best)) {
+    next.round = round
+    next.best = total(round)
+  }
+  return next
+}
+
+export function replay(shots: Shot[]): Replay {
+  // 10 Hz is sufficient for a small ghost; don't accumulate raw simulations.
+  return {
+    strokes: shots.length + shots.filter(s => s.penalty).length,
+    paths: shots.map(s => s.frames.filter((_, i) => i % 6 === 0 || i === s.frames.length - 1)
+      .map(({ x, y, z }) => ({ x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2) }))),
+  }
+}
+
+export function scoreName(strokes: number, par: number) {
+  if (strokes === 1) return 'Hole-in-One!'
+  return ['Eagle', 'Birdie', 'Par', 'Bogey', 'Double Bogey', 'Triple Bogey'][strokes - par + 2] ?? `+${strokes - par} over par`
+}
+
+export function shareResult(h: Hole, day: string, shots: Shot[]) {
+  const icons = { Wood: '🚀', Iron: '🏌️', Wedge: '🌙', Putter: '⛳' }
+  const arrows = ['➡️', '↘️', '⬇️', '↙️', '⬅️', '↖️', '⬆️', '↗️']
+  const direction = Math.round(Math.atan2(h.wind.y, h.wind.x) * 4 / Math.PI)
+  const { strokes } = replay(shots)
+  return `⛳ Pocket Links · ${day}\nPar ${h.par} · ${strokes} stroke${strokes === 1 ? '' : 's'} · ${scoreName(strokes, h.par)}\n` +
+    `💨 ${Math.round(distance(h.wind))} m/s ${arrows[(direction + 8) % 8]}\n` +
+    shots.map(s => icons[s.club] + (s.penalty ? '➕' : '')).join('')
+}

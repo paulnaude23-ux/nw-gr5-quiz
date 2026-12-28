@@ -1,0 +1,266 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  ArrowRight, ArrowUpRight, CalendarDays, Check, ChevronRight, CircleHelp, Copy, Flag,
+  Flame, Ghost, House, Menu, MoveDown, TableProperties, Trophy, Volume2, VolumeX, X,
+} from 'lucide-react'
+import '@fontsource/lilita-one/latin-400.css'
+import '@fontsource-variable/nunito'
+import './style.css'
+import { dailyHole, distance, holes, lie, type Hole } from './course'
+import { clubs, metres, range, suggest, type Club, type Shot } from './physics'
+import { complete, readRecords, replay, save, scoreName, shareResult, streak, total, utcDay, type Records } from './records'
+import { landscape } from './landscape'
+import { Field } from './Field'
+import { unlock } from './sound'
+
+function Poster() {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const observer = new ResizeObserver(() => landscape(canvas.current!))
+    observer.observe(canvas.current!)
+    return () => observer.disconnect()
+  }, [])
+  return <canvas className="poster" ref={canvas} aria-hidden="true" />
+}
+
+function Dialog({ children, close, label }: { children: ReactNode; close?: () => void; label: string }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const node = dialog.current!
+    node.showModal()
+    return () => node.close()
+  }, [])
+  return <dialog ref={dialog} aria-label={label} onCancel={e => { e.preventDefault(); close?.() }}>
+    {close && <button className="close" aria-label="Close" onClick={close}><X /></button>}
+    {children}
+  </dialog>
+}
+
+function Help({ close }: { close: () => void }) {
+  return <Dialog label="How to play" close={close}>
+    <h2>How to play</h2>
+    <div className="instructions">
+      <p><b>Pull back anywhere</b> on the course, then release. Pull farther for more power. Slide back to your starting point to cancel.</p>
+      <p><b>Tap a club</b> to override the suggestion. Dots show carry before wind, bounce and roll. Wood runs low, Iron flies higher, and Wedge clears hazards and escapes sand.</p>
+      <p><b>Read the green.</b> Arrows flow downhill. Aim uphill to allow for break. The putter meter shows flat-ground roll.</p>
+      <p><b>Water or out of bounds?</b> Add one stroke. Drop at the bank for water or replay from your last spot for out of bounds.</p>
+      <p><b>Ghost</b> shows the matching shot from your best round, or your best finish on that hole until you complete nine.</p>
+    </div>
+    <button className="action" onClick={close}>Got it</button>
+  </Dialog>
+}
+
+function Confetti() {
+  return <div className="confetti" aria-hidden="true">{Array.from({ length: 52 }, (_, i) =>
+    <i key={i} style={{ left: `${i * 41 % 100}%`, background: ['#fa5246', '#ffd743', '#32c99c', '#43b7ff'][i % 4],
+      animationDelay: `${i * 107 % 700}ms`, animationDuration: `${1.3 + i % 8 * 0.1}s` }} />)}</div>
+}
+
+function Share({ text }: { text: string }) {
+  const [status, setStatus] = useState<'ready' | 'copied' | 'manual'>('ready')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      setStatus('copied')
+    } catch {
+      setStatus('manual')
+    }
+  }
+  return <>
+    <button className="action secondary" onClick={copy}>
+      {status === 'copied' ? <><Check /> Copied!</> : <><Copy /> Share Result</>}
+    </button>
+    {status === 'manual' && <label>Select and copy your result:
+      <textarea readOnly rows={4} onFocus={e => e.target.select()} value={text} />
+    </label>}
+  </>
+}
+
+function Card({ round }: { round: Records['round'] }) {
+  const par = round.reduce((sum, _, i) => sum + holes[i].par, 0)
+  const delta = total(round) - par
+  return <>
+    <h2>Scorecard</h2>
+    <table>
+      <thead><tr><th>Hole</th><th>Par</th><th>Strokes</th><th>+/−</th></tr></thead>
+      <tbody>{holes.map((h, i) => {
+        const count = round[i]?.strokes
+        const diff = count - h.par
+        return <tr key={h.name}>
+          <td>{i + 1}. {h.name}</td><td>{h.par}</td><td>{count ?? '–'}</td>
+          <td className={diff < 0 ? 'under' : ''}>{count ? signed(diff) : '–'}</td>
+        </tr>
+      })}</tbody>
+      <tfoot><tr><th>Played</th><th>{par}</th><th>{total(round)}</th><th>{signed(delta)}</th></tr></tfoot>
+    </table>
+  </>
+}
+
+function signed(n: number) {
+  return n === 0 ? 'E' : n > 0 ? `+${n}` : String(n)
+}
+
+function Feedback({ text }: { text: string }) {
+  const [show, setShow] = useState(true)
+  useEffect(() => {
+    const id = setTimeout(() => setShow(false), 3000)
+    return () => clearTimeout(id)
+  }, [])
+  return show && <div role="status" className="feedback">{text}</div>
+}
+
+function initialClub(h: Hole) {
+  return suggest('Tee', distance(h.tee))
+}
+
+function App() {
+  const [records, setRecords] = useState(readRecords)
+  const [mode, setMode] = useState<'home' | 'nine' | 'daily'>('home')
+  const [dialog, setDialog] = useState<'help' | 'menu' | 'card' | 'finish' | null>(null)
+  const [round, setRound] = useState<Records['round']>([])
+  const [day, setDay] = useState('')
+  const [number, setNumber] = useState(0)
+  const [shots, setShots] = useState<Shot[]>([])
+  const [moving, setMoving] = useState(false)
+  const [club, setClub] = useState<Club>('Iron')
+  const [notice, setNotice] = useState({ key: 0, text: '' })
+  const daily = useMemo(() => day ? dailyHole(day) : null, [day])
+  const h = daily ?? holes[number]
+  const ball = shots.at(-1)?.end ?? h.tee
+  const surface = lie(h, ball)
+  const strokes = shots.reduce((sum, s) => sum + (s.penalty ? 2 : 1), 0) + Number(moving)
+  const best = (daily ? null : records.round[number]) ?? records.holes[day || String(number + 1)]
+  const finished = shots.at(-1)?.sunk
+  const streakCount = streak(records, utcDay())
+
+  useEffect(() => { save(records) }, [records])
+
+  function teeOff(index: number, date = '') {
+    if (index === 0) setRound([])
+    setNumber(index)
+    setDay(date)
+    setMode(date ? 'daily' : 'nine')
+    setShots([])
+    setClub(initialClub(date ? dailyHole(date) : holes[index]))
+    setDialog(null)
+    setNotice({ key: 0, text: '' })
+    if (!records.muted) unlock()
+  }
+  function home() {
+    setDialog(null)
+    setMode('home')
+  }
+  function notify(text: string) {
+    setNotice(n => ({ key: n.key + 1, text }))
+  }
+  function finish(shot: Shot) {
+    const played = [...shots, shot]
+    setShots(played)
+    setMoving(false)
+    if (shot.sunk) {
+      const scores = [...round, replay(played)]
+      setRound(scores)
+      setRecords(current => complete(current, scores, day))
+      setDialog('finish')
+      navigator.vibrate?.([12, 38, 12])
+    } else {
+      setClub(suggest(lie(h, shot.end), distance(shot.end)))
+      if (shot.penalty) notify(shot.events.at(-1)?.type === 'water' ? 'Water • +1 stroke • Dropped at bank' : 'Out of bounds • +1 stroke • Replay')
+      else if (lie(h, shot.end) === 'Sand') notify('Bunker • Use a wedge to lift out')
+    }
+  }
+  const sound = <button className="circle" aria-label={records.muted ? 'Unmute' : 'Mute'}
+    onClick={() => {
+      if (records.muted) unlock()
+      setRecords({ ...records, muted: !records.muted })
+    }}>{records.muted ? <VolumeX /> : <Volume2 />}</button>
+
+  return <main>
+    {mode === 'home' ? <>
+      <Poster />
+      <div className="utility">{sound}<button className="circle" aria-label="How to play" onClick={() => setDialog('help')}><CircleHelp /></button></div>
+      <h1 aria-label="Pocket Links">
+        <span data-text="Pocket">Pocket</span>
+        <span data-text="Links">Links</span>
+        <svg className="sparkles" viewBox="0 0 440 300" aria-hidden="true">
+          <path fill="#fffdea" d="M34 144Q38 166 52 167Q37 169 34 191Q31 170 16 167Q31 166 34 144M407 29Q410 48 422 49Q410 50 407 70Q404 51 391 49Q404 48 407 29M382 5Q384 17 392 18Q384 19 382 31Q380 19 372 18Q380 17 382 5" />
+        </svg>
+      </h1>
+      <section className="start">
+        <button className="action" onClick={() => teeOff(0)}><Flag fill="currentColor" />Play 9 Holes<ArrowRight /></button>
+        <button className="action secondary" onClick={() => teeOff(0, utcDay())}><CalendarDays />Daily Hole<ChevronRight /></button>
+        <div className="records">
+          <span><Trophy />Best: {records.best ?? '—'}</span>
+          <span><Flame />Streak: {streakCount}</span>
+        </div>
+      </section>
+    </> : <>
+      <Field key={`${mode}-${number}-${day}`} hole={h} start={ball} club={club} muted={records.muted}
+        blocked={!!dialog || moving} ghost={records.ghost ? best?.paths[shots.length] ?? null : null}
+        onStrike={() => setMoving(true)} onFinish={finish} />
+      <header>
+        <button className="circle" aria-label="Menu" disabled={moving} onClick={() => setDialog('menu')}><Menu /></button>
+        <div className="hud">
+          <div><small>{daily ? 'Daily' : 'Hole'}</small><b>{daily ? <CalendarDays size={20} /> : `${number + 1}/9`}</b></div>
+          <div><small>Par</small><b>{h.par}</b></div>
+          <div><small>Strokes</small><b>{strokes}</b></div>
+          <div><small>To pin</small><b>{metres(ball)} m</b></div>
+        </div>
+        {sound}
+      </header>
+      <div className="side">
+        <div className="wind" aria-label="Wind"><ArrowUpRight style={{ transform: `rotate(${Math.atan2(h.wind.y, h.wind.x) + Math.PI / 4}rad)` }} />
+          {Math.round(distance(h.wind))} m/s</div>
+        <button className="circle" aria-label="Ghost replay" aria-pressed={records.ghost}
+          onClick={() => {
+            setRecords({ ...records, ghost: !records.ghost })
+            notify(records.ghost ? 'Ghost off' : !best ? 'Ghost on • Finish this hole to save a replay'
+              : records.round[number] && !daily ? 'Ghost on • Best round' : 'Ghost on • Best hole')
+          }}><Ghost /></button>
+        {!daily && <button className="circle" aria-label="Scorecard" disabled={moving} onClick={() => setDialog('card')}><TableProperties /></button>}
+      </div>
+      {notice.text && <Feedback key={notice.key} text={notice.text} />}
+      <footer>
+        <div className="hint">{moving ? 'Shot in play' : shots.length === 0
+          ? <><MoveDown size={17} /> Pull back anywhere to swing</>
+          : surface === 'Green' ? 'Green • Arrows point downhill' : `${surface} • ${h.name}`}</div>
+        <div className="clubs">{(Object.keys(clubs) as Club[]).map(name =>
+          <button disabled={moving} key={name} aria-pressed={club === name} onClick={() => setClub(name)}>
+            {name}<small>{Math.round(range(name, surface))} m</small>
+          </button>)}</div>
+      </footer>
+    </>}
+    {dialog === 'help' && <Help close={() => setDialog(null)} />}
+    {dialog === 'menu' && <Dialog label="Menu" close={() => setDialog(null)}>
+      <h2>{h.name}</h2>
+      <p>{daily ? `${day} · UTC` : `Hole ${number + 1} of 9`} · Par {h.par}</p>
+      <button className="action" onClick={() => setDialog(null)}>Resume</button>
+      <button className="action secondary" onClick={() => setDialog('help')}><CircleHelp /> How to play</button>
+      <button className="link" onClick={home}><House /> End round</button>
+    </Dialog>}
+    {dialog === 'finish' && <Dialog label="Hole complete">
+      {strokes < h.par && <Confetti />}
+      <p className="eyebrow">{daily ? 'Daily Hole' : `Hole ${number + 1}`} · {strokes} {strokes === 1 ? 'stroke' : 'strokes'} · Par {h.par}</p>
+      <h2 className="result">{scoreName(strokes, h.par)}</h2>
+      {daily ? <>
+        <p>{streakCount} day streak · Resets at 00:00 UTC</p>
+        <Share text={shareResult(h, day, shots)} />
+        <button className="action" onClick={() => teeOff(0, utcDay())}>Play again</button>
+        <button className="link" onClick={home}><House /> Home</button>
+      </> : <>
+        <p>{number === 8 ? `Round complete · ${total(round)} strokes` : h.name}</p>
+        <button className="action" onClick={() => number === 8 ? setDialog('card') : teeOff(number + 1)}>
+          {number === 8 ? 'Final scorecard' : 'Next hole'} <ArrowRight />
+        </button>
+        {number !== 8 && <button className="link" onClick={() => setDialog('card')}><TableProperties /> Scorecard</button>}
+      </>}
+    </Dialog>}
+    {dialog === 'card' && <Dialog label="Scorecard" close={() => setDialog(finished ? 'finish' : null)}>
+      <Card round={round} />
+      {round.length === 9 && <><p>Best round: {records.best} strokes</p><button className="action" onClick={home}>Home</button></>}
+    </Dialog>}
+  </main>
+}
+
+createRoot(document.getElementById('root')!).render(<App />)
