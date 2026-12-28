@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { lie, type Hole, type Point } from './course'
 import { draw, makeCourse, minimap, targetCamera, type Camera } from './paint'
-import { fps, pull, range, simulate, type Club, type Frame, type Shot } from './physics'
+import { fps, metres, pull, range, simulate, type Club, type Frame, type Shot } from './physics'
 import { play, unlock } from './sound'
 
 type Props = {
@@ -11,6 +11,7 @@ type Props = {
   muted: boolean
   blocked: boolean
   ghost: Frame[] | null
+  onDistance: (metres: string) => void
   onStrike: () => void
   onFinish: (shot: Shot) => void
 }
@@ -56,7 +57,7 @@ export function Field(props: Props) {
     function animate(now: number) {
       const dt = Math.max(0, Math.min(0.05, (now - last) / 1000))
       last = now
-      const { start, onFinish, muted, club, aim, ghost } = latest.current
+      const { start, onFinish, onDistance, muted, club, aim, ghost } = latest.current
       let ball: Frame = { ...start, z: 0 }
       let trail: Frame[] = [], shake = 0
       const playing = flight.current
@@ -70,13 +71,14 @@ export function Field(props: Props) {
         }
         playing.index = index
         ball = shot.frames[index]
+        onDistance(metres(ball))
         trail = shot.frames.slice(Math.max(0, index - 18), index + 1)
         if (elapsed >= shot.frames.length / (2 * fps) * 1000 + (shot.penalty ? 460 : 165)) {
           flight.current = null
           onFinish(shot)
         }
       }
-      const target = targetCamera(h, ball, width, height, !!playing)
+      const target = targetCamera(h, ball, width, height, !!playing && club !== 'Putter')
       camera ??= target
       if (!aim) {
         const blend = reduced ? 1 : 1 - Math.exp(-dt * 7)
@@ -110,7 +112,7 @@ export function Field(props: Props) {
   function update(e: PointerEvent<HTMLCanvasElement>, release: boolean) {
     if (!drag.current || e.pointerId !== drag.current.id || props.blocked) return
     const max = Math.min(186, e.currentTarget.clientHeight * 0.21, e.currentTarget.clientWidth * 0.4)
-    const shotAim = pull(e.clientX - drag.current.x, e.clientY - drag.current.y, max)
+    const shotAim = pull(e.clientX - drag.current.x, e.clientY - drag.current.y, max, props.club)
     if (!release) return setAim(shotAim)
     cancel()
     if (!shotAim) return

@@ -33,10 +33,13 @@ export function suggest(surface: Lie, metres: number): Club {
   return metres <= range('Iron', surface) ? 'Iron' : 'Wood'
 }
 
-export function pull(dx: number, dy: number, max: number) {
+export function pull(dx: number, dy: number, max: number, club: Club) {
   const size = Math.hypot(dx, dy)
   if (size < 5) return null
-  return { direction: { x: -dx / size, y: -dy / size }, power: Math.min(1, (size - 4) / max) }
+  // Give short putts enough finger travel for precise direction and distance.
+  const ratio = Math.min(1, (size - 4) / max)
+  const power = club === 'Putter' || club === 'Wedge' ? ratio ** 2 : ratio
+  return { direction: { x: -dx / size, y: -dy / size }, power }
 }
 
 // Power is linear in nominal carry (flat green roll for putter), not velocity.
@@ -50,7 +53,7 @@ export function simulate(h: Hole, start: Point, club: Club, direction: Point, po
   let vx = direction.x * speed, vy = direction.y * speed
   let vz = speed * Math.tan(loft * Math.PI / 180)
   let { x, y } = start, z = 0
-  let rolling = loft === 0, struckPin = false
+  let rolling = loft === 0, struckPin = false, bounced = false
   const frames = [{ x, y, z }]
   const shot: Shot = { club, frames, events: [], end: start, penalty: false, sunk: false }
   const event = (type: Impact) => shot.events.push({ index: frames.length, type })
@@ -80,8 +83,10 @@ export function simulate(h: Hole, start: Point, club: Club, direction: Point, po
         const softness = ground === 'Sand' ? 0.12 : ground === 'Rough' ? 0.5 : 1
         event(ground === 'Sand' ? 'sand' : 'bounce')
         vz = -vz * bounce * softness
-        vx *= retain * softness
-        vy *= retain * softness
+        const horizontal = (bounced ? 0.52 : retain) * softness
+        vx *= horizontal
+        vy *= horizontal
+        bounced = true
         rolling = vz < 0.65
       }
       if (rolling) {

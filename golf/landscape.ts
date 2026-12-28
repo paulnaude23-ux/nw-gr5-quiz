@@ -154,7 +154,12 @@ export function landscape(canvas: HTMLCanvasElement) {
   c.restore()
   // Dimpled ball and tee in the foreground.
   c.save()
-  c.translate(w < 780 ? w * 0.19 : w * 0.224, w < 780 ? 581 : 751)
+  if (w < 780) {
+    panorama('#408547', 'M0 538Q227 526 506 612L0 646Z')
+    panorama('#83c636', 'M0 535Q238 531 507 610L0 605Z')
+    panorama('#bcdf4e', 'M0 535Q238 531 507 610Q169 549 0 553Z')
+  }
+  c.translate(w < 780 ? w * 0.19 : w * 0.224, w < 780 ? 581 : 745)
   const size = Math.min(1, w / 1010)
   c.scale(size, size)
   oval('#16562b80', 45, 1, 76, 10)
@@ -192,7 +197,7 @@ export function landscape(canvas: HTMLCanvasElement) {
     shape(color, `M${x} ${y}q-2 -20 ${-h * 0.48} ${-h}q${h * 0.48} 8 ${h * 0.63} ${h}`)
     if (i % 9 === 0 && edge > 0.58) {
       const r = 2.3 + rand() * 4
-      for (let j = 0; j < 5; j++) oval(i % 3 === 0 && i % 2 ? '#fffcd6' : '#ffc53c', x + Math.cos(j * 1.257) * r, y + Math.sin(j * 1.257) * r, r * 0.76)
+      for (let j = 0; j < 5; j++) oval(i % 2 ? '#fffcd6' : '#ffc53c', x + Math.cos(j * 1.257) * r, y + Math.sin(j * 1.257) * r, r * 0.76)
       oval('#ff922c', x, y, r * 0.65)
     }
   }

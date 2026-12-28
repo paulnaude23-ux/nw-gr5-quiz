@@ -82,6 +82,8 @@ export const holes = [
 
 export function dailyHole(day: string) {
   const rand = randomSource(Number(day.replaceAll('-', '')))
+  // Skip the highly correlated first outputs for consecutive date seeds.
+  for (let i = 0; i < 4; i++) rand()
   const length = Math.round(105 + rand() * 170)
   const side = rand() > 0.5 ? 1 : -1
   const bend = (10 + rand() * 26) * side

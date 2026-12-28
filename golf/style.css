@@ -80,7 +80,7 @@ h1 span::before {
   text-shadow: 0 .055em #0b4135;
 }
 h1 span:nth-child(2) { color: var(--sun); font-size: 1.19em; margin-left: -.018em; }
-.sparkles { position: absolute; width: 123%; height: 114%; left: -12%; top: -5%; overflow: visible; }
+.sparkles { position: absolute; width: 138%; height: 136%; left: -19%; top: -17%; overflow: visible; }
 .start {
   position: absolute;
   width: min(78vw, 350px, 45dvh);
@@ -214,7 +214,7 @@ th { font-weight: 960; }
   .clubs button { font-size: 18px; }
   .records span { padding: 0 14px; }
 }
-@media (max-height: 560px) {
+@media (max-height: 560px) and (orientation: landscape) {
   h1 { top: 24%; font-size: 17dvh; }
   .start { top: 52%; width: 235px; gap: 10px; }
   .start .action { min-height: 10.5dvh; font-size: 5.2dvh; border-width: 2px; border-radius: 14px; }
@@ -230,6 +230,14 @@ th { font-weight: 960; }
   .clubs button { height: 42px; font-size: 16px; }
   .hint { display: none; }
   .meter { bottom: 68px; right: 5px; left: auto; transform: none; width: 200px; font-size: 12px; }
+}
+@media (max-height: 670px) and (orientation: portrait) {
+  .start { top: 65%; }
+  .start .action { border-radius: 16px; }
+  .side, .map { top: 84px; }
+  .side { gap: 7px; }
+  .clubs button { height: 46px; }
+  .hint { margin-bottom: 7px; font-size: 12px; padding: 5px 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .confetti { display: none; }

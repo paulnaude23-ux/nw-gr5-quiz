@@ -123,6 +123,7 @@ function App() {
   const [number, setNumber] = useState(0)
   const [shots, setShots] = useState<Shot[]>([])
   const [moving, setMoving] = useState(false)
+  const [liveDistance, setLiveDistance] = useState('')
   const [club, setClub] = useState<Club>('Iron')
   const [notice, setNotice] = useState({ key: 0, text: '' })
   const daily = useMemo(() => day ? dailyHole(day) : null, [day])
@@ -198,14 +199,15 @@ function App() {
     </> : <>
       <Field key={`${mode}-${number}-${day}`} hole={h} start={ball} club={club} muted={records.muted}
         blocked={!!dialog || moving} ghost={records.ghost ? best?.paths[shots.length] ?? null : null}
-        onStrike={() => setMoving(true)} onFinish={finish} />
+        onStrike={() => { setLiveDistance(metres(ball)); setMoving(true) }}
+        onDistance={setLiveDistance} onFinish={finish} />
       <header>
         <button className="circle" aria-label="Menu" disabled={moving} onClick={() => setDialog('menu')}><Menu /></button>
         <div className="hud">
           <div><small>{daily ? 'Daily' : 'Hole'}</small><b>{daily ? <CalendarDays size={20} /> : `${number + 1}/9`}</b></div>
           <div><small>Par</small><b>{h.par}</b></div>
           <div><small>Strokes</small><b>{strokes}</b></div>
-          <div><small>To pin</small><b>{metres(ball)} m</b></div>
+          <div><small>To pin</small><b>{moving ? liveDistance : metres(ball)} m</b></div>
         </div>
         {sound}
       </header>

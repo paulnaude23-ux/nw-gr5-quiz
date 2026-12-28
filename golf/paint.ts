@@ -126,16 +126,45 @@ export function makeCourse(h: Hole) {
     if ([...h.water, ...h.sand].some(([cx, cy, rx, ry, a]) => inside({ x, y }, [cx, cy, rx + r, ry + r, a]))) continue
     tree(c, x, y, r, rand)
   }
-  return { canvas, left, top, width, height }
+  // Fade the edges into a seamless, subdued forest beyond the ropes.
+  c.globalCompositeOperation = 'destination-out'
+  for (const vertical of [true, false]) {
+    const length = vertical ? height : width
+    const fade = c.createLinearGradient(left, top, vertical ? left : left + width, vertical ? top + height : top)
+    fade.addColorStop(0, '#000')
+    fade.addColorStop(pad / length, '#0000')
+    fade.addColorStop(1 - pad / length, '#0000')
+    fade.addColorStop(1, '#000')
+    c.fillStyle = fade
+    c.fillRect(left, top, width, height)
+  }
+  const tile = document.createElement('canvas')
+  tile.width = tile.height = 640
+  const fc = tile.getContext('2d')!
+  fc.fillStyle = '#35834d'
+  fc.fillRect(0, 0, 640, 640)
+  for (let i = 0; i < 86; i++) {
+    const x = rand() * 640, y = rand() * 640, r = 16 + rand() * 31
+    const seed = rand() * 10000
+    for (const dx of [-640, 0, 640]) for (const dy of [-640, 0, 640]) {
+      if (x + dx > -120 && x + dx < 760 && y + dy > -120 && y + dy < 760)
+        tree(fc, x + dx, y + dy, r, randomSource(seed))
+    }
+  }
+  fc.fillStyle = '#0b4436b8'
+  fc.fillRect(0, 0, 640, 640)
+  const forest = c.createPattern(tile, 'repeat')!
+  forest.setTransform(new DOMMatrix().scale(0.125))
+  return { canvas, forest, left, top, width, height }
 }
 
 export type Camera = { x: number; y: number; zoom: number }
 export function targetCamera(h: Hole, ball: Frame, width: number, height: number, flying: boolean): Camera {
   const putting = lie(h, ball) === 'Green' && !flying
-  const usable = Math.max(height * 0.48, height - 315)
+  const usable = Math.max(height * 0.42, height - 315)
   const zoom = Math.min(width * 0.75 / (Math.abs(ball.x) + 11),
     usable / (Math.abs(ball.y) + (putting ? 9 : 14)), putting ? 31 : 14)
-  return { x: ball.x / 2, y: ball.y / 2 + 15 / zoom, zoom: flying ? Math.min(zoom, 8) : zoom }
+  return { x: ball.x / 2, y: ball.y / 2 + (height <= 560 ? 0 : 15) / zoom, zoom: flying ? Math.min(zoom, 8) : zoom }
 }
 
 type View = {
@@ -190,14 +219,15 @@ function flag(c: Context, zoom: number, time: number) {
 }
 
 export function draw(c: Context, view: View, width: number, height: number) {
+  if (!width || !height) return
   const { h, atlas, ball, camera, aim, club, ghost, trail, time, shake } = view
   const { zoom } = camera
-  c.fillStyle = '#256a43'
-  c.fillRect(0, 0, width, height)
   c.save()
   c.translate(width / 2 + shake * Math.sin(time * 170), height / 2 + shake * Math.cos(time * 201))
   c.scale(zoom, zoom)
   c.translate(-camera.x, -camera.y)
+  c.fillStyle = atlas.forest
+  c.fillRect(camera.x - (width / 2 + 6) / zoom, camera.y - (height / 2 + 6) / zoom, (width + 12) / zoom, (height + 12) / zoom)
   c.drawImage(atlas.canvas, atlas.left, atlas.top, atlas.width, atlas.height)
   for (const o of h.water) {
     c.save()
