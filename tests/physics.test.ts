@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { dailyHole, distance, holes, lie, pin, type Hole } from '../golf/course.ts'
+import { pull, range, simulate, suggest } from '../golf/physics.ts'
+import { complete, readRecords, replay, scoreName, shareResult, streak } from '../golf/records.ts'
+
+const flat: Hole = { ...holes[0], wind: pin, slope: pin, water: [], sand: [], tee: { x: 0, y: 128 } }
+const up = { x: 0, y: -1 }
+const right = { x: 1, y: 0 }
+
+test('all nine tees and a year of repeatable UTC dailies have playable endpoints', () => {
+  const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10))
+  const daily = days.map(dailyHole)
+  assert.deepEqual(dailyHole(days[24]), daily[24])
+  assert.notDeepEqual(daily[0], daily[1])
+  assert.equal(new Set(holes.map(h => h.name)).size, 9)
+  for (const h of [...holes, ...daily]) {
+    assert.equal(lie(h, h.tee), 'Tee')
+    assert.equal(lie(h, pin), 'Green')
+    assert.ok(distance(h.slope) > 0 && distance(h.slope) < 1.65)
+    assert.ok([3, 4].includes(h.par))
+  }
+})
+
+test('slingshot inverts drag, clamps power, rejects taps and gives short putts finer control', () => {
+  assert.equal(pull(3, -2, 160, 'Iron'), null)
+  const max = pull(300, -400, 160, 'Wood')!
+  assert.deepEqual(max, { direction: { x: -0.6, y: 0.8 }, power: 1 })
+  assert.equal(pull(0, 84, 160, 'Putter')?.power, 0.25)
+  assert.equal(pull(0, 84, 160, 'Iron')?.power, 0.5)
+  assert.equal(suggest('Rough', 130), 'Wood')
+  assert.equal(suggest('Fairway', 130), 'Iron')
+  assert.equal(suggest('Sand', 180), 'Wedge')
+  assert.equal(suggest('Green', 12), 'Putter')
+  assert.ok(range('Wedge', 'Sand') > range('Iron', 'Sand'))
+})
+
+test('flight clears water and sand; impact bounces and runs past initial carry', () => {
+  const carry = 85
+  const h: Hole = { ...flat, water: [[0, 103, 20, 8, 0]], sand: [[0, 68, 20, 8, 0]] }
+  const shot = simulate(h, h.tee, 'Iron', up, carry / 152)
+  assert.equal(shot.penalty, false)
+  for (const surface of ['Water', 'Sand']) {
+    assert.ok(shot.frames.some(f => lie(h, f) === surface && f.z > 2))
+  }
+  const impact = shot.events[0].index
+  assert.equal(shot.events[0].type, 'bounce')
+  assert.ok(Math.abs(h.tee.y - shot.frames[impact].y - carry) < 0.5)
+  assert.ok(shot.frames[impact + 2].z > 0)
+  assert.ok(shot.end.y < h.tee.y - carry - 1)
+  assert.equal(shot.frames.at(-1)?.z, 0)
+  const bunker = simulate(h, h.tee, 'Wedge', up, 60 / 78)
+  assert.equal(bunker.events[0].type, 'sand')
+  assert.equal(lie(h, bunker.end), 'Sand')
+})
+
+test('water drops on the bank and OB replays the shot, each costing one extra stroke', () => {
+  const lake: Hole = { ...flat, water: [[0, 90, 30, 10, 0]] }
+  const splash = simulate(lake, flat.tee, 'Wedge', up, 38 / 78)
+  assert.equal(splash.events.at(-1)?.type, 'water')
+  assert.ok(splash.end.y > 100 && splash.end.y < 101)
+  assert.notEqual(lie(lake, splash.end), 'Water')
+  const out = simulate(flat, flat.tee, 'Wood', right, 1)
+  assert.equal(out.events.at(-1)?.type, 'out')
+  assert.deepEqual(out.end, flat.tee)
+  assert.equal(replay([splash, out]).strokes, 4)
+})
+
+test('wind moves only airborne balls, green slope breaks a putt and surfaces slow it differently', () => {
+  const windy = { ...flat, wind: { x: 5, y: 0 } }
+  const { end } = simulate(windy, flat.tee, 'Iron', up, 0.6)
+  assert.ok(end.x > 5)
+  const start = { x: -4, y: 6 }
+  const roll = simulate(flat, start, 'Putter', up, 0.25)
+  assert.deepEqual(simulate(windy, start, 'Putter', up, 0.25), roll)
+  assert.ok(roll.frames.every(p => p.z === 0))
+  assert.ok(Math.abs(distance(start, roll.end) - 8) < 0.1)
+  const breaking = simulate({ ...flat, slope: { x: 0.31, y: 0 } }, start, 'Putter', up, 0.25)
+  assert.ok(breaking.end.x > start.x + 0.4)
+  const travel = (h: Hole, x: number) => {
+    const p = { x, y: 70 }
+    return distance(simulate(h, p, 'Putter', up, 0.25).end, p)
+  }
+  assert.ok(travel(flat, 0) > travel(flat, 44))
+  assert.ok(travel(flat, 44) > travel({ ...flat, sand: [[0, 70, 10, 10, 0]] }, 0))
+})
+
+test('slow putts drop, hard ones clink off the pin, and the result omits locations', () => {
+  const start = { x: 0, y: 4 }
+  const tap = simulate(flat, start, 'Putter', up, 0.14)
+  assert.ok(tap.sunk)
+  assert.equal(tap.events.at(-1)?.type, 'cup')
+  const hard = simulate(flat, start, 'Putter', up, 1)
+  assert.equal(hard.events[0].type, 'pin')
+  assert.equal(scoreName(2, 4), 'Eagle')
+  assert.equal(scoreName(2, 3), 'Birdie')
+  assert.equal(scoreName(3, 3), 'Par')
+  assert.equal(scoreName(4, 3), 'Bogey')
+  assert.ok(!shareResult(flat, '2026-12-28', [tap]).includes(flat.name))
+})
+
+test('best per-hole replay and best whole round are independent; streak advances once and expires', () => {
+  const one = replay([simulate(flat, { x: 0, y: 4 }, 'Putter', up, 0.14)])
+  const two = { ...one, strokes: 2 }
+  const best = complete(readRecords(), Array(9).fill(two), '')
+  const betterHole = complete(best, [one], '')
+  assert.equal(betterHole.best, 18)
+  assert.equal(betterHole.holes['1'].strokes, 1)
+  assert.equal(betterHole.round[0].strokes, 2)
+  const first = complete(betterHole, [one], '2026-12-31')
+  const repeat = complete(first, [two], '2026-12-31')
+  assert.equal(repeat.streak, 1)
+  assert.equal(repeat.holes['2026-12-31'].strokes, 1)
+  const next = complete(repeat, [two], '2027-01-01')
+  assert.equal(next.streak, 2)
+  assert.equal(streak(next, '2027-01-03'), 0)
+  assert.equal(complete(next, [one], '2027-01-03').streak, 1)
+})

@@ -12,5 +12,5 @@
     "jsx": "react-jsx",
     "types": ["node", "vite/client"]
   },
-  "include": ["golf", "tests"]
+  "include": ["golf", "tests", "playwright.config.ts"]
 }
