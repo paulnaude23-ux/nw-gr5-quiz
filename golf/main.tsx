@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowRight, ArrowUpRight, CalendarDays, Check, ChevronRight, CircleHelp, Copy, Flag,
+  ArrowRight, ArrowUp, Eye, CalendarDays, Check, ChevronRight, CircleHelp, Copy, Flag,
   Flame, Ghost, House, Menu, ArrowDownUp, Star, TableProperties, Trophy, Volume2, VolumeX, X,
 } from 'lucide-react'
 import '@fontsource/lilita-one/latin-400.css'
 import '@fontsource-variable/nunito'
 import './style.css'
 import { courseName, dailyHole, distance, lie, rounds, type Hole, type Point, type Round } from './course'
-import { clubs, heading, metres, range, suggest, type Club, type Shot } from './physics'
+import { chipRange, clubs, heading, metres, range, suggest, type Chip, type Club, type Shot } from './physics'
 import { bestOf, complete, readProgress, readRecords, replay, save, saveProgress, scoreName, shareResult, streak, total, utcDay, type Progress, type Records } from './records'
 import { landscape } from './landscape'
 import { Field } from './Field'
@@ -42,9 +42,10 @@ function Help({ close }: { close: () => void }) {
     <h2>How to play</h2>
     <div className="instructions">
       <p><b>Choose a club</b> before each shot. The star marks the suggested club. Wood runs low, Iron and 9 Iron fly higher, and Wedge escapes sand.</p>
-      <p><b>Swipe down</b> anywhere on the course for power. Slide left or right to aim. Dots show where the ball lands with wind, before bounce and roll. Tap the map to choose where you aim.</p>
-      <p><b>Swipe back up</b> without lifting to hit. Swipe up straight, or the ball curves. Lift before the upswing to cancel. The camera starts each shot facing the cup, or the fairway ahead on long holes.</p>
-      <p><b>Read the green.</b> Arrows flow downhill. Aim uphill to allow for break. The putter meter shows flat-ground roll.</p>
+      <p><b>Swipe down</b> anywhere on the course for power. Slide left or right to aim. Dots show the first part of a perfect, windless flight, so judge the wind yourself. Tap the map to choose where you aim.</p>
+      <p><b>Swipe back up</b> without lifting to hit. Swipe up straight for a pure shot. Drifting left draws or hooks, and drifting right fades or slices. Above 85% power the shot can scatter. Lift before the upswing to cancel. The camera starts each shot facing the cup, or the fairway ahead on long holes.</p>
+      <p><b>Read the green.</b> Dots flow downhill and Read shows the break. Aim uphill to allow for it. The ring shows where the putt stops on flat ground. Too firm and it lips out.</p>
+      <p><b>Short game.</b> Within 40 m, switch the Wedge between Pitch and Bump & run. Firm greens roll further than soft ones.</p>
       <p><b>Trees</b> knock the ball down, so play around or over them.</p>
       <p><b>Water or out of bounds?</b> Add one stroke. Drop at the bank for water or replay from your last spot for out of bounds.</p>
       <p><b>Ghost</b> shows the matching shot from your best round, or your best finish on that hole until you complete a round.</p>
@@ -150,6 +151,8 @@ function App() {
   const [number, setNumber] = useState(0)
   const [kind, setKind] = useState<Round>(() => readProgress()?.kind ?? 'front')
   const [target, setTarget] = useState<Point | null>(null)
+  const [chipMode, setChipMode] = useState<Chip>('Pitch')
+  const [reading, setReading] = useState(0)
   const [saved, setSaved] = useState(readProgress)
   const [shots, setShots] = useState<Shot[]>([])
   const [moving, setMoving] = useState(false)
@@ -165,6 +168,7 @@ function App() {
   const ball = shots.at(-1)?.end ?? h.tee
   const surface = lie(h, ball)
   const recommended = suggest(surface, distance(ball))
+  const chip = club === 'Wedge' && distance(ball) <= chipRange ? chipMode : null
   const strokes = shots.reduce((sum, s) => sum + (s.penalty ? 2 : 1), 0) + Number(moving)
   const best = (daily ? null : bestRound[number]) ?? records.holes[day || String(holeNumber)]
   const finished = shots.at(-1)?.sunk
@@ -263,7 +267,7 @@ function App() {
         </div>
       </section>
     </> : <>
-      <Field key={`${mode}-${kind}-${number}-${day}`} hole={h} start={ball} club={club} target={target} onTarget={setTarget} muted={records.muted}
+      <Field key={`${mode}-${kind}-${number}-${day}`} hole={h} start={ball} club={club} chip={chip} reading={reading} target={target} onTarget={setTarget} muted={records.muted}
         onNeedClub={() => notify('Tap a club below to start your swing')}
         blocked={!!dialog || moving} ghost={records.ghost ? best?.paths[shots.length] ?? null : null}
         onStrike={() => { setLiveDistance(metres(ball)); setMoving(true) }}
@@ -273,13 +277,14 @@ function App() {
         <div className="hud">
           <div><small>{daily ? 'Daily' : 'Hole'}</small><b>{daily ? <CalendarDays size={20} /> : `${holeNumber}/${kind === 'front' ? 9 : 18}`}</b></div>
           <div><small>Par</small><b>{h.par}</b></div>
+          <div className="firm"><small>Green</small><b>{h.firmness}</b></div>
           <div><small>Strokes</small><b>{strokes}</b></div>
           <div><small>To pin</small><b>{moving ? liveDistance : metres(ball)} m</b></div>
         </div>
         {sound}
       </header>
       <div className="side">
-        <div className="wind" aria-label="Wind"><ArrowUpRight style={{ transform: `rotate(${Math.atan2(h.wind.y, h.wind.x) + Math.PI / 4 - facing}rad)` }} />
+        <div className="wind" aria-label="Wind"><ArrowUp style={{ transform: `rotate(${Math.atan2(h.wind.x, -h.wind.y) - facing}rad)` }} />
           <span>{Math.round(distance(h.wind))} m/s<small>{windName(h.wind, facing)}</small></span></div>
         <button className="circle" aria-label="Ghost replay" aria-pressed={records.ghost}
           onClick={() => {
@@ -291,16 +296,22 @@ function App() {
       </div>
       {notice.text && <Feedback key={notice.key} text={notice.text} />}
       <footer>
-        <div className="hint">{moving ? 'Shot in play' : club
-          ? <><ArrowDownUp size={18} /> Down for power · Up to hit</>
-          : <>{surface} · Choose a club</>}</div>
+        <div className="hints">
+          <div className="hint">{moving ? 'Shot in play' : club
+            ? <><ArrowDownUp size={18} /> Down for power · Up to hit</>
+            : <>{surface} · Choose a club</>}</div>
+          {!moving && chip && <div className="toggle" role="group" aria-label="Short game">
+            {(['Pitch', 'Bump & run'] as const).map(m => <button key={m} aria-pressed={chipMode === m} onClick={() => setChipMode(m)}>{m}</button>)}
+          </div>}
+          {!moving && surface === 'Green' && <button className="read" onClick={() => setReading(n => n + 1)}><Eye size={16} />Read</button>}
+        </div>
         <div className="clubs" role="group" aria-label="Choose a club">{(Object.keys(clubs) as Club[]).map(name =>
           <button disabled={moving} key={name} aria-pressed={club === name}
-            aria-label={`${name}, ${Math.round(range(name, surface))} m${recommended === name ? ', suggested' : ''}`}
+            aria-label={`${name}, ${Math.round(range(name, surface, ball))} m${recommended === name ? ', suggested' : ''}`}
             onClick={() => { setClub(name); setNotice(n => ({ ...n, text: '' })) }}>
             {recommended === name && <Star className="suggested" size={15} fill="currentColor" />}
             <ClubIcon name={name} />
-            {name}<small>{Math.round(range(name, surface))} m</small>
+            {name}<small>{Math.round(range(name, surface, ball, name === club ? chip : null))} m</small>
           </button>)}</div>
       </footer>
     </>}

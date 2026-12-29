@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { dailyHole, distance, holes, lie, type Hole, type Point } from '../golf/course.ts'
-import { heading, range, simulate, suggest, type Club } from '../golf/physics.ts'
+import { chipRange, heading, range, simulate, suggest, type Chip, type Club } from '../golf/physics.ts'
 
 test.beforeEach(async ({ page }) => {
+  // Keep full-power scatter centred so planned shots repeat.
+  await page.addInitScript(() => { Math.random = () => 0.5 })
   await page.goto('/')
 })
 
@@ -17,7 +19,8 @@ function plan(hole: Hole, start: Point): Stroke {
   const surface = lie(hole, start)
   const dist = distance(start)
   const club = suggest(surface, dist)
-  const reach = range(club, surface)
+  const chip: Chip | null = club === 'Wedge' && dist <= chipRange ? 'Pitch' : null
+  const reach = range(club, surface, start, chip)
   const target = Math.min(1, Math.max(0.08, dist / reach))
   const powers = club === 'Putter'
     ? Array.from({ length: 40 }, (_, i) => Math.min(1, Math.max(0.06, target * (0.8 + i * 0.015))))
@@ -27,7 +30,7 @@ function plan(hole: Hole, start: Point): Stroke {
   for (const power of powers) {
     for (const aim of aims) {
       const angle = heading(start, hole) + aim
-      const shot = simulate(hole, start, club, { x: Math.sin(angle), y: -Math.cos(angle) }, power)
+      const shot = simulate(hole, start, club, { x: Math.sin(angle), y: -Math.cos(angle) }, power, { chip })
       const score = shot.sunk ? -1 : shot.penalty ? 999 : distance(shot.end)
       if (!best || score < best.score) best = { club, power, aim, score }
       if (shot.sunk) return { club, power, aim }
@@ -109,13 +112,14 @@ test('club choice, swipe power, cancellation and one-tap controls', async ({ pag
   await send('touchStart')
   await send('touchMove', 0, max + 20)
   await expect(page.locator('.meter')).toContainText('100%')
+  await expect(page.locator('.meter')).toContainText('Max')
   await expect(page.locator('.meter')).toContainText('Swipe up')
   await send('touchCancel')
   await expect(page.locator('.meter')).toHaveCount(0)
   await send('touchStart')
   await send('touchMove', 0, 90)
   await send('touchEnd')
-  await expect(page.locator('.hud b').nth(2)).toHaveText('0')
+  await expect(page.locator('.hud b').nth(3)).toHaveText('0')
   expect(await page.evaluate(() => [scrollX, scrollY, visualViewport?.scale])).toEqual([0, 0, 1])
   await page.getByLabel('Mute', { exact: true }).tap()
   await page.reload()
@@ -132,7 +136,8 @@ test('plays all nine via touchscreen, records the score and restores ghost paths
     while (strokes < 12) {
       const next = plan(hole, start)
       const angle = heading(start, hole) + next.aim
-      const shot = simulate(hole, start, next.club, { x: Math.sin(angle), y: -Math.cos(angle) }, next.power)
+      const chip = next.club === 'Wedge' && distance(start) <= chipRange ? 'Pitch' : null
+      const shot = simulate(hole, start, next.club, { x: Math.sin(angle), y: -Math.cos(angle) }, next.power, { chip })
       await touchSwing(page, next.club, next.power, next.aim)
       strokes += shot.penalty ? 2 : 1
       await waitForShot(page)
@@ -171,14 +176,32 @@ test('course map aims, a round resumes and 18 holes can be chosen', async ({ pag
   await expect(overview).toHaveCount(0)
   await touchSwing(page, 'Wood', 0.6, 0)
   await waitForShot(page)
-  const left = await page.locator('.hud b').nth(3).textContent()
+  const left = await page.locator('.hud b').nth(4).textContent()
   await page.reload()
   await page.getByText('Resume Hole 1').tap()
-  await expect(page.locator('.hud b').nth(2)).toHaveText('1')
-  await expect(page.locator('.hud b').nth(3)).toHaveText(left!)
+  await expect(page.locator('.hud b').nth(3)).toHaveText('1')
+  await expect(page.locator('.hud b').nth(4)).toHaveText(left!)
   await page.getByLabel('Menu').tap()
   await page.getByText('Abandon round').tap()
   await expect(page.getByText('Resume Hole 1')).toHaveCount(0)
+})
+
+test('short-game toggle and green reading', async ({ page }) => {
+  const resumeAt = async (x: number, y: number) => {
+    await page.evaluate(([x, y]) => localStorage.setItem('pocket-links.progress', JSON.stringify({ kind: 'front', day: '', number: 0, round: [],
+      shots: [{ club: 'Wood', frames: [{ x, y, z: 0 }], events: [], end: { x, y }, penalty: false, sunk: false }] })), [x, y])
+    await page.reload()
+    await page.getByText('Resume Hole 1').tap()
+  }
+  await resumeAt(0, 30)
+  await expect(page.locator('.hud .firm b')).toHaveText(holes[0].firmness)
+  await chooseClub(page, 'Wedge')
+  await page.getByRole('button', { name: 'Bump & run' }).tap()
+  await expect(page.getByRole('button', { name: 'Bump & run' })).toHaveAttribute('aria-pressed', 'true')
+  await resumeAt(0, 4)
+  await page.getByRole('button', { name: 'Read' }).tap()
+  await touchSwing(page, 'Putter', 0.5, 0)
+  await waitForShot(page)
 })
 
 test('back nine starts on State Mines hole 10', async ({ page }) => {
@@ -194,12 +217,12 @@ test('mouse swing, daily clipboard and repeat-day persistence', async ({ page })
   const daily = dailyHole('2026-12-28')
   for (let play = 0; play < 2; play++) {
     await page.getByText('Daily Hole').click()
-    await mouseSwing(page, 'Iron', 0.715, 0.108)
+    await mouseSwing(page, 'Wood', 0.54, 0.044)
     await expect(page.getByText('Hole-in-One!')).toBeVisible()
     await page.getByText('Share Result').click()
     await expect(page.getByText('Copied!')).toBeVisible()
     const result = await page.evaluate(() => navigator.clipboard.readText())
-    expect(result).toMatch(/^⛳ Pocket Links · 2026-12-28\nPar 3 · 1 stroke · Hole-in-One!\n💨 \d m\/s .+\n🏌️$/)
+    expect(result).toMatch(/^⛳ Pocket Links · 2026-12-28\nPar 3 · 1 stroke · Hole-in-One!\n💨 \d m\/s .+\n🚀$/)
     await page.reload()
     await expect(page.locator('.records')).toContainText('Streak: 1')
   }

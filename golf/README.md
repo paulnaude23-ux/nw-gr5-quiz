@@ -7,10 +7,16 @@ Use `npm run preview` to try that production build.
 
 Choose a club before each shot. The star marks the suggested club. Swipe **down** on the
 course to set power, slide left or right to aim, then swipe **up** in the same gesture to
-strike. A crooked upswing curves the shot. Lift before the upswing to cancel. Dots show
-where the ball lands with wind, or flat-green putting range; allow for bounce and roll after
-landing, trees in the way, and the animated downhill arrows on the green. Tap the minimap
-to open the course map and choose an aim point. The camera sits behind the ball and faces the cup, or the fairway ahead on long holes.
+strike. A straight, centred upswing is pure; drifting left draws or hooks and drifting right
+fades or slices. Above 85% power the readout shows Max and the shot scatters slightly. Lift
+before the upswing to cancel. Dots show the first 70% of a perfect, windless flight. Wind
+pushes airborne shots more the higher and longer they fly. Tap the minimap to open the course
+map and choose an aim point. The camera sits behind the ball and faces the cup, or the
+fairway ahead on long holes.
+
+Each club has its own spin, and each green is soft, medium or firm. Within 40 m the Wedge
+can play a Pitch or a Bump & run. On the green the camera drops lower, the putter's power is
+sized to the putt, and Read briefly shows the break. Fast or off-centre putts lip out.
 
 The course is State Mines Country Club. Play the front nine, the back nine or all 18.
 An unfinished round is saved and can be resumed from the title screen. Its

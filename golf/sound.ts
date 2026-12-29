@@ -9,7 +9,7 @@ export function unlock() {
   if (audio.state === 'suspended') void audio.resume().catch(() => {})
 }
 
-export function play(effect: Impact | 'strike' | 'putt') {
+export function play(effect: Impact | 'strike' | 'putt' | 'squawk') {
   if (!audio || audio.state !== 'running') return
   const ctx = audio
   const now = ctx.currentTime
@@ -61,8 +61,13 @@ export function play(effect: Impact | 'strike' | 'putt') {
       for (let i = 0; i < 9; i++) tone(250 + (i * 79 % 305), 940, 0.093, 0.1, i * 0.037)
       break
     case 'pin': tone(2490, 2400, 0.33, 0.18); break
+    case 'lip': tone(1800, 1500, 0.08, 0.2); tone(1200, 900, 0.1, 0.15, 0.06); break
+    case 'squawk':
+      for (let i = 0; i < 3; i++) { tone(720, 520, 0.16, 0.16, i * 0.2); tone(1080, 800, 0.14, 0.08, i * 0.2) }
+      break
     case 'cup':
-      for (const [i, note] of [710, 410, 550, 310, 470].entries()) tone(note, note / 2, 0.1, 0.23, i * 0.05)
-      tone(1320, 1320, 0.42, 0.12, 0.27)
+      for (const [i, note] of [820, 520, 640, 420, 560, 380].entries()) tone(note, note / 2, 0.09, 0.3, i * 0.055)
+      tone(1320, 1320, 0.42, 0.14, 0.34)
+      tone(1760, 1760, 0.4, 0.1, 0.44)
   }
 }

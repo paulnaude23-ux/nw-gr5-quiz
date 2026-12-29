@@ -71,15 +71,72 @@ export function leafSprite(kind: string, variant: number) {
   return canvas
 }
 
+export function acaciaSprite(variant: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 200
+  const c = canvas.getContext('2d')!
+  c.strokeStyle = '#5a4330'
+  c.lineCap = 'round'
+  c.lineWidth = 11
+  c.beginPath(); c.moveTo(100, 200); c.lineTo(100, 120); c.stroke()
+  c.lineWidth = 6
+  c.beginPath(); c.moveTo(100, 125); c.lineTo(62, 72); c.moveTo(100, 125); c.lineTo(140, 70); c.moveTo(100, 122); c.lineTo(104, 66); c.stroke()
+  const [light, mid, dark] = variant % 2 ? ['#a9bf4c', '#6f9a3a', '#3f6e32'] : ['#93b84a', '#5f8f3c', '#356432']
+  for (const [x, y, rx, ry, color] of [[100, 70, 96, 20, dark], [100, 60, 88, 18, mid], [70, 54, 50, 12, light], [128, 56, 44, 10, light]] as const) {
+    c.fillStyle = color
+    c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); c.fill()
+  }
+  return canvas
+}
+
+export function jacarandaSprite(variant: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 200
+  const c = canvas.getContext('2d')!
+  c.fillStyle = gradient(c, 92, 0, 16, 0, ['#4d3a2e', '#8a6a52', '#33281f'])
+  c.fillRect(93, 110, 14, 90)
+  const palette = variant % 2 ? ['#d7b8ff', '#a77be0', '#6f4aa8'] : ['#c9a6f5', '#9470d0', '#5e3f96']
+  for (const [x, y, r] of [[100, 84, 62], [58, 100, 42], [142, 100, 42], [80, 56, 40], [124, 58, 38]]) {
+    const fill = c.createRadialGradient(x - r * 0.35, y - r * 0.4, 2, x, y, r)
+    fill.addColorStop(0, palette[0]); fill.addColorStop(0.5, palette[1]); fill.addColorStop(1, palette[2])
+    c.fillStyle = fill
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill()
+  }
+  return canvas
+}
+
+export function rockSprite() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 120; canvas.height = 80
+  const c = canvas.getContext('2d')!
+  c.fillStyle = gradient(c, 0, 10, 0, 70, ['#c9c2b2', '#8f8778', '#5f5a50'])
+  c.fill(new Path2D('M6 78Q10 30 44 16Q70 4 92 22Q114 40 114 78Z'))
+  c.fillStyle = '#ffffff33'
+  c.fill(new Path2D('M30 30Q50 14 74 18Q52 26 40 44Z'))
+  return canvas
+}
+
+// A darker copy of a sprite for trees near the camera.
+export function shaded(sprite: HTMLCanvasElement, amount: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = sprite.width; canvas.height = sprite.height
+  const c = canvas.getContext('2d')!
+  c.drawImage(sprite, 0, 0)
+  c.globalCompositeOperation = 'source-atop'
+  c.fillStyle = `rgba(10,30,20,${amount})`
+  c.fillRect(0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
 export function drawBall(c: Context, x: number, y: number, radius: number, tee: boolean) {
   c.save()
   c.translate(x, y)
   c.scale(radius, radius)
   if (tee) {
     c.fillStyle = '#e84629'
-    c.fill(new Path2D('M-.48 .82H.48L.12 1.33L.07 1.89H-.07L-.14 1.33Z'))
+    c.fill(new Path2D('M-.42 .85H.42L.11 1.2L.07 1.5H-.07L-.11 1.2Z'))
     c.fillStyle = '#ffb659'
-    c.fill(new Path2D('M-.36 1L-.07 1.26V1.83L-.13 1.44Z'))
+    c.fill(new Path2D('M-.3 .95L-.06 1.15V1.45L-.12 1.25Z'))
   }
   const ball = c.createRadialGradient(-0.42, -0.56, 0.08, -0.28, -0.3, 1.36)
   ball.addColorStop(0, 'white')

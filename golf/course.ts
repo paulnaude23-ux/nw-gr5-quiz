@@ -14,9 +14,13 @@ export type Hole = {
   water: Oval[]
   sand: Oval[]
   bounds: number
+  firmness: Firmness
   trees?: Tree[]
   map?: CourseMap
 }
+
+export type Firmness = 'Soft' | 'Medium' | 'Firm'
+const firmnesses: Firmness[] = ['Soft', 'Medium', 'Firm']
 
 export type Box = [left: number, top: number, right: number, bottom: number]
 export type Ring = { points: number[]; box: Box }
@@ -82,7 +86,8 @@ function hole(name: string, length: number, teeX: number, speed: number, wind: n
   const tee = { x: teeX, y: length }
   return {
     name, par: length > 200 ? 4 : 3, tee,
-    wind: polar(wind, speed), slope: polar(slope, 0.31), fairway, water, sand, bounds,
+    wind: polar(wind, speed), slope: polar(slope, 0.45), fairway, water, sand, bounds,
+    firmness: firmnesses[Math.abs(Math.round(wind)) % 3],
   }
 }
 
@@ -185,8 +190,8 @@ export const stateMines: Hole[] = course.holes.map(m => {
   const rand = randomSource(m.hole * 7919)
   rand()
   return {
-    name: `State Mines ${m.hole}`, par: m.par, tee,
-    wind: polar(rand() * 360, 3 + Math.floor(rand() * 4)), slope: polar(rand() * 360, 0.31),
+    name: `State Mines ${m.hole}`, par: m.par, tee, firmness: firmnesses[(m.hole * 2) % 3],
+    wind: polar(rand() * 360, 3 + Math.floor(rand() * 4)), slope: polar(rand() * 360, 0.45),
     fairway: [], water: [], sand: [], trees, bounds: Math.max(-box[0], box[2]),
     map: { number: m.hole, green, fairway, sand, water, tees, trees, area: box, route: fairwayRoute(fairway, tee) },
   }

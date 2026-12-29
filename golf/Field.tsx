@@ -1,16 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { X } from 'lucide-react'
 import { distance, lie, type Hole, type Point } from './course'
-import { draw, makeCourse, makeDetail, mapFrame, minimap } from './paint'
+import { draw, makeCourse, makeDetail, mapFrame, minimap, type Bird, type Burst } from './paint'
 import { address, chase } from './camera'
-import { landscape } from './landscape'
-import { fps, metres, swing, range, simulate, type Club, type Frame, type Shot, type Swing } from './physics'
+import { skyline } from './lighting'
+import { fps, heading, maxPower, metres, scatter, swing, range, simulate, turn, type Chip, type Club, type Frame, type Shot, type Swing } from './physics'
 import { play, unlock } from './sound'
 
 type Props = {
   hole: Hole
   start: Point
   club: Club | null
+  chip: Chip | null
+  reading: number
   target: Point | null
   onTarget: (target: Point | null) => void
   onNeedClub: () => void
@@ -22,7 +24,7 @@ type Props = {
   onFinish: (shot: Shot) => void
 }
 
-type Playback = { shot: Shot; index: number; startTime: number; drive: boolean; power: number }
+type Playback = { shot: Shot; index: number; startTime: number; drive: boolean; power: number; label: string | null }
 
 export function Field(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -54,7 +56,12 @@ export function Field(props: Props) {
     const patch = document.createElement('canvas')
     let detail: ReturnType<typeof makeDetail> | null = null
     let detailAt: Point | null = null
-    if (h.map) ground.current!.append(patch)
+    ground.current!.append(patch)
+    sky.current!.style.setProperty('--sky', atlas.light.sky[0])
+    const birds: Bird[] = atlas.birds.map(b => ({ ...b, flown: null }))
+    let bursts: Burst[] = []
+    let read: { key: number; frames: Frame[]; until: number } | null = null
+    let quality = 1, slow = 0, frame = 0
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     const camera = address(latest.current.start, h)
     let width = 0, height = 0
@@ -63,16 +70,25 @@ export function Field(props: Props) {
       cancel()
       width = field.clientWidth
       height = field.clientHeight
-      const dpr = Math.min(2, devicePixelRatio)
+      const dpr = Math.min(1.5, devicePixelRatio)
       field.width = width * dpr
       field.height = height * dpr
       c.setTransform(dpr, 0, 0, dpr, 0, 0)
-      landscape(sky.current!, true)
+      skyline(sky.current!, h)
     }
     function animate(now: number) {
-      const dt = Math.max(0, Math.min(0.05, (now - last) / 1000))
+      const gap = now - last
+      const dt = Math.max(0, Math.min(0.05, gap / 1000))
       last = now
-      const { start, onFinish, onDistance, muted, club, aim, ghost, target: chosen } = latest.current
+      // Shed particles when frames run long, and restore them when they recover.
+      if (gap > 24 && gap < 200) slow++
+      else if (gap < 19) slow--
+      if (slow > 30) { quality = Math.max(0.3, quality - 0.15); slow = 0 }
+      if (slow < -240) { quality = Math.min(1, quality + 0.1); slow = 0 }
+      const time = now / 1000
+      const { start, onFinish, onDistance, muted, club, chip, aim, ghost, target: chosen, reading } = latest.current
+      let tracer: Frame[] | null = null, drop: number | null = null
+      let label: { text: string; age: number } | null = null
       let ball: Frame = { ...start, z: 0 }
       let trail: Frame[] = [], shake = 0
       let travel = aim ? Math.sqrt(aim.power) : 0
@@ -86,13 +102,31 @@ export function Field(props: Props) {
         const index = Math.min(shot.frames.length - 1, Math.floor(elapsed / 1000 * fps * 2))
         if (!reduced && drive && now >= startTime) shake = Math.max(0, 3.8 - elapsed / 48)
         for (const e of shot.events) {
-          if (playing.index < e.index && index >= e.index && !muted) play(e.type)
+          if (playing.index < e.index && index >= e.index) {
+            if (!muted) play(e.type)
+            const at = shot.frames[Math.min(e.index, shot.frames.length - 1)]
+            if (e.type === 'sand' || e.type === 'water') bursts.push({ at, type: e.type, time })
+            else if (e.type === 'bounce' && e === shot.events.find(x => x.type === 'bounce')) {
+              const g = lie(h, at)
+              if (g === 'Fairway' || g === 'Rough' || g === 'Tee') bursts.push({ at, type: 'grass', time })
+            }
+            if (e.type === 'bounce' || e.type === 'sand') for (const bird of birds) {
+              if (bird.flown === null && distance(bird, at) < 18) {
+                bird.flown = time
+                if (!muted) play('squawk')
+              }
+            }
+          }
         }
+        if (now >= startTime && shot.club !== 'Putter' && elapsed < 1000) tracer = shot.frames.slice(0, index + 1)
+        if (playing.label) label = { text: playing.label, age: (now - startTime + 90) / 1000 }
         playing.index = index
         ball = shot.frames[index]
         onDistance(metres(ball))
         if (now >= startTime) trail = shot.frames.slice(Math.max(0, index - 18), index + 1)
-        if (elapsed >= shot.frames.length / (2 * fps) * 1000 + (shot.penalty ? 460 : 165)) {
+        const length = shot.frames.length / (2 * fps) * 1000
+        if (shot.sunk && elapsed >= length) drop = Math.min(1, (elapsed - length) / 450)
+        if (elapsed >= length + (shot.penalty ? 700 : shot.sunk ? 480 : 165)) {
           flight.current = null
           onFinish(shot)
         }
@@ -105,14 +139,24 @@ export function Field(props: Props) {
         target.back = Math.max(target.back, 22 + ball.z * 1.6)
       }
       chase(camera, target, reduced || aim ? 1 : 1 - Math.exp(-dt * 8))
-      if (h.map && detailAt !== start) {
-        detail = makeDetail(h, h.map, start, patch)
+      if (detailAt !== start) {
+        detail = makeDetail(h, atlas, start, patch)
         detailAt = start
       }
-      const view = { h, atlas, detail, camera, ball, aim, club, travel, origin: start, target: playing ? null : chosen,
-        ghost: playing ? null : ghost, trail, time: now / 1000, shake }
+      if (reading && read?.key !== reading) {
+        const a = heading(start)
+        const power = Math.min(1, distance(start) * 1.05 / range('Putter', lie(h, start), start))
+        read = { key: reading, until: time + 2.5, frames: simulate(h, start, 'Putter', { x: Math.sin(a), y: -Math.cos(a) }, power).frames }
+      }
+      bursts = bursts.filter(b => time - b.time < 1)
+      const horizon = (0.235 + 0.09 * camera.low) * 100
+      ground.current!.style.clipPath = `inset(${horizon.toFixed(2)}% 0 0)`
+      sky.current!.style.transform = `translateY(${(0.09 * camera.low * height).toFixed(1)}px)`
+      const view = { h, atlas, detail, camera, ball, aim, club, chip, travel, origin: start, target: playing ? null : chosen,
+        ghost: playing ? null : ghost, trail, tracer, time, shake, bursts, birds, label,
+        read: read && time < read.until && !playing ? read.frames : null, drop, quality }
       draw(c, view, width, height)
-      minimap(mini, view)
+      if (frame++ % 3 === 0 || aim) minimap(mini, view)
       const large = big.current?.getContext('2d')
       if (large) minimap(large, view, true)
       request = requestAnimationFrame(animate)
@@ -141,17 +185,20 @@ export function Field(props: Props) {
   function update(e: PointerEvent<HTMLCanvasElement>, release: boolean) {
     const gesture = drag.current
     if (!gesture || e.pointerId !== gesture.id || props.blocked || !props.club) return
-    const { hole, start, club, muted, onStrike, target } = props
+    const { hole, start, club, chip, muted, onStrike, target } = props
     const max = Math.min(186, e.currentTarget.clientHeight * 0.21, e.currentTarget.clientWidth * 0.4)
     const shotAim = swing(gesture.swing, e.clientX - gesture.x, e.clientY - gesture.y, max, club, start, hole, target)
     gesture.swing = shotAim
     if (!shotAim?.strike) return release ? cancel() : setAim(shotAim)
     cancel()
-    const shot = simulate(hole, start, club, shotAim.direction, shotAim.power, shotAim.curve)
+    const { quality } = shotAim
+    const spread = scatter(shotAim.power)
+    const direction = turn(shotAim.direction, spread.angle + quality.push * 0.06)
+    const shot = simulate(hole, start, club, direction, shotAim.power * spread.distance, { curve: quality.curve, chip })
     const drive = club === 'Wood' && shotAim.power >= 0.8
     if (!muted) play(club === 'Putter' ? 'putt' : 'strike')
     navigator.vibrate?.(drive ? 24 : 9)
-    flight.current = { shot, index: -1, startTime: performance.now() + 90 + (drive ? 62 : 0), drive, power: shotAim.power }
+    flight.current = { shot, index: -1, startTime: performance.now() + 90 + (drive ? 62 : 0), drive, power: shotAim.power, label: club === 'Putter' ? null : quality.label }
     onStrike()
   }
   function pick(e: PointerEvent<HTMLCanvasElement>) {
@@ -163,7 +210,7 @@ export function Field(props: Props) {
     const point = { x: (px - frame.x) / frame.z, y: (py - frame.y) / frame.z }
     if (distance(point, props.start) > 1) props.onTarget(point)
   }
-  const carry = aim && props.club ? range(props.club, lie(props.hole, props.start)) * aim.power : 0
+  const carry = aim && props.club ? range(props.club, lie(props.hole, props.start), props.start, props.chip) * aim.power : 0
   return <>
     <canvas className="sky" ref={sky} aria-hidden="true" />
     <div className="ground" ref={ground} aria-hidden="true" />
@@ -190,7 +237,7 @@ export function Field(props: Props) {
     </div>}
     {aim && props.club && <div className="meter">
       <div><span>{Math.round(aim.power * 100)}%</span><strong>↑ Swipe up</strong>
-        <span>{props.club === 'Putter' ? 'Roll' : 'Carry'} {carry.toFixed(1)} m</span></div>
+        <span>{aim.power > maxPower ? 'Max' : `${props.club === 'Putter' ? 'Roll' : 'Carry'} ${carry.toFixed(1)} m`}</span></div>
       <div className="track"><div style={{ width: `${aim.power * 100}%` }} /></div>
     </div>}
   </>

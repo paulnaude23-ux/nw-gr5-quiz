@@ -1,15 +1,27 @@
-import { canopy, distance, lie, treesOf, type Hole, type Lie, type Point, type Tree } from './course.ts'
+import { canopy, distance, lie, treesOf, type Firmness, type Hole, type Lie, type Point, type Tree } from './course.ts'
 
 export const clubs = {
-  Wood: { range: 222, loft: 15, bounce: 0.16, retain: 0.24 },
-  Iron: { range: 165, loft: 26, bounce: 0.11, retain: 0.19 },
-  '9 Iron': { range: 115, loft: 38, bounce: 0.09, retain: 0.16 },
-  Wedge: { range: 70, loft: 50, bounce: 0.08, retain: 0.15 },
-  Putter: { range: 32, loft: 0, bounce: 0, retain: 1 },
+  Wood: { range: 222, loft: 15, bounce: 0.18, retain: 0.27, spin: 0.1, curve: 1 },
+  Iron: { range: 165, loft: 26, bounce: 0.12, retain: 0.25, spin: 0.4, curve: 0.45 },
+  '9 Iron': { range: 115, loft: 38, bounce: 0.1, retain: 0.23, spin: 0.6, curve: 0.3 },
+  Wedge: { range: 70, loft: 50, bounce: 0.1, retain: 0.22, spin: 0.85, curve: 0.15 },
+  Putter: { range: 32, loft: 0, bounce: 0, retain: 1, spin: 0, curve: 0 },
 }
+export type Chip = 'Pitch' | 'Bump & run'
+export const chipRange = 40
+const chips = {
+  Pitch: { loft: 56, bounce: 0.1, retain: 0.16, spin: 1 },
+  'Bump & run': { loft: 16, bounce: 0.16, retain: 0.55, spin: 0.05 },
+}
+export const firmness: Record<Firmness, { bounce: number; roll: number }> = {
+  Soft: { bounce: 0.7, roll: 0.75 },
+  Medium: { bounce: 1, roll: 1 },
+  Firm: { bounce: 1.3, roll: 1.25 },
+}
+export const maxPower = 0.85
 export type Club = keyof typeof clubs
 export type Frame = Point & { z: number }
-export type Impact = 'water' | 'out' | 'sand' | 'pin' | 'cup' | 'bounce' | 'tree'
+export type Impact = 'water' | 'out' | 'sand' | 'pin' | 'cup' | 'bounce' | 'tree' | 'lip'
 export type Shot = {
   club: Club
   frames: Frame[]
@@ -22,11 +34,16 @@ export const fps = 60
 export const cupRadius = 0.3
 // The ball keeps a real golf ball's proportion to the cup.
 export const ballRadius = cupRadius * 0.4
-const windPush = 0.42
+const windPush = 0.3
 const gravity = 9.81
 const brake: Record<Lie, number> = { Fairway: 2.55, Tee: 2.55, Green: 1.65, Rough: 6.5, Sand: 18, Water: 0, Out: 0 }
 
-export function range(club: Club, surface: Lie) {
+// On the green the putter's full stroke is sized to the putt.
+export const puttRange = (metres: number) => Math.min(clubs.Putter.range, Math.max(4, metres * 1.6 + 1))
+
+export function range(club: Club, surface: Lie, at?: Point, chip?: Chip | null) {
+  if (club === 'Putter' && surface === 'Green' && at) return puttRange(distance(at))
+  if (club === 'Wedge' && chip === 'Bump & run') return 30
   const loss = surface === 'Sand' ? (club === 'Wedge' ? 0.8 : 0.33)
     : surface === 'Rough' ? (club === 'Wedge' ? 0.96 : 0.8) : 1
   return clubs[club].range * loss
@@ -61,24 +78,53 @@ function aimPoint(h: Hole, ball: Point): Point {
   return best
 }
 
-export type Swing = { depth: number; power: number; direction: Point; strike: boolean; dx: number; curve: number }
+export type Strike = { curve: number; push: number; label: string }
+export type Swing = { depth: number; power: number; direction: Point; strike: boolean; dx: number; path: Point[]; quality: Strike }
+export const pure: Strike = { curve: 0, push: 0, label: 'Pure' }
+
+// Judge the upswing against the vertical line through the bottom of the backswing.
+export function judge(path: Point[], centre: number, max: number, club: Club): Strike {
+  if (club === 'Putter' || !path.length) return pure
+  const offsets = path.map(p => (p.x - centre) / max)
+  const end = offsets[offsets.length - 1]
+  const mean = offsets.reduce((a, b) => a + b, 0) / offsets.length
+  const wobble = offsets.reduce((a, o) => a + Math.abs(o - mean), 0) / offsets.length
+  const dead = 0.06
+  const off = Math.abs(end) + wobble * 0.5
+  if (off <= dead) return pure
+  const sign = Math.sign(end || mean) || 1
+  const amount = Math.min(1, (off - dead) / 0.3)
+  // A parallel upswing that sits off centre starts the ball off line.
+  const parallel = path.length > 2 && wobble < Math.abs(mean) * 0.25 && Math.abs(offsets[0]) > Math.abs(end) * 0.7
+  if (parallel) return { curve: 0, push: sign * amount, label: sign < 0 ? 'Pulled' : 'Pushed' }
+  const label = amount < 0.5 ? (sign < 0 ? 'Slight draw' : 'Slight fade') : (sign < 0 ? 'Hooked' : 'Sliced')
+  return { curve: sign * amount, push: 0, label }
+}
+
+// Above 85% power the strike scatters a little more as it nears full power.
+export function scatter(power: number, rand: () => number = Math.random) {
+  const risk = Math.max(0, (power - maxPower) / (1 - maxPower))
+  return { distance: 1 + (rand() * 2 - 1) * 0.06 * risk, angle: (rand() * 2 - 1) * 0.05 * risk }
+}
+
+export const turn = (d: Point, angle: number): Point => ({
+  x: d.x * Math.cos(angle) - d.y * Math.sin(angle), y: d.x * Math.sin(angle) + d.y * Math.cos(angle),
+})
 
 export function swing(previous: Swing | null, dx: number, dy: number, max: number, club: Club, ball: Point, h?: Hole, aim?: Point | null): Swing | null {
   // Freeze aim and power at the bottom of the backswing. A short reversal
   // absorbs touch jitter; lifting without a forward stroke cancels.
   if (previous && dy < previous.depth - 3) {
     const threshold = Math.max(7, Math.min(44, previous.depth * 0.45))
-    // Drifting sideways on the upswing bends the shot.
-    const drift = (dx - previous.dx) / max
-    const curve = club === 'Putter' || Math.abs(drift) < 0.12 ? 0 : Math.max(-1, Math.min(1, (drift - Math.sign(drift) * 0.12) * 2.5))
-    return { ...previous, curve, strike: previous.depth - dy >= threshold }
+    const path = [...previous.path, { x: dx, y: dy }]
+    return { ...previous, path, quality: judge(path, previous.dx, max, club), strike: previous.depth - dy >= threshold }
   }
   const depth = Math.max(previous?.depth ?? 0, dy)
   if (depth < 10) return null
   const ratio = Math.min(1, (depth - 4) / max)
   const power = club === 'Putter' || club === 'Wedge' ? ratio ** 2 : ratio
   const angle = heading(ball, h, aim) + Math.max(-1.25, Math.min(1.25, dx / max * 0.7))
-  return { depth, power, direction: { x: Math.sin(angle), y: -Math.cos(angle) }, strike: false, dx, curve: 0 }
+  return { depth, power, direction: { x: Math.sin(angle), y: -Math.cos(angle) }, strike: false, dx, path: [], quality: pure }
 }
 
 // Power is linear in nominal carry (flat green roll for putter), not velocity.
@@ -105,16 +151,22 @@ function treesNear(trees: Tree[], x: number, y: number) {
   return grid.get(cell(x, y)) ?? []
 }
 
-export function simulate(h: Hole, start: Point, club: Club, direction: Point, power: number, curve = 0): Shot {
-  const { loft, bounce, retain } = clubs[club]
+export type Options = { curve?: number; chip?: Chip | null }
+export const loftOf = (club: Club, chip?: Chip | null) => club === 'Wedge' && chip ? chips[chip].loft : clubs[club].loft
+
+export function simulate(h: Hole, start: Point, club: Club, direction: Point, power: number, options: Options = {}): Shot {
+  const { curve = 0, chip } = options
+  const { loft, bounce, retain, spin } = club === 'Wedge' && chip ? chips[chip] : clubs[club]
+  const bend = curve * clubs[club].curve
+  const green = firmness[h.firmness]
   const surface = lie(h, start)
-  const carry = range(club, surface) * power
+  const carry = range(club, surface, start, chip) * power
   const speed = loft ? Math.sqrt(carry * gravity / (2 * Math.tan(loft * Math.PI / 180)))
     : Math.sqrt(2 * brake.Green * carry)
   let vx = direction.x * speed, vy = direction.y * speed
   let vz = speed * Math.tan(loft * Math.PI / 180)
   let { x, y } = start, z = 0
-  let rolling = loft === 0, struckPin = false, bounced = false
+  let rolling = loft === 0, struckPin = false, bounced = false, lipped = false, bounces = 0
   const frames = [{ x, y, z }]
   const shot: Shot = { club, frames, events: [], end: start, penalty: false, sunk: false }
   const event = (type: Impact) => shot.events.push({ index: frames.length, type })
@@ -130,11 +182,13 @@ export function simulate(h: Hole, start: Point, club: Club, direction: Point, po
     if (!rolling) {
       z += vz * dt - gravity * dt * dt * 0.5
       vz -= gravity * dt
-      vx += h.wind.x * dt * windPush
-      vy += h.wind.y * dt * windPush
-      if (!bounced && curve) {
-        vx += side.x * curve * 4 * dt
-        vy += side.y * curve * 4 * dt
+      // Wind is stronger higher up and builds over the time spent in the air.
+      const exposure = windPush * (0.6 + Math.min(1.6, Math.max(0, z) / 14))
+      vx += h.wind.x * dt * exposure
+      vy += h.wind.y * dt * exposure
+      if (!bounced && bend) {
+        vx += side.x * bend * 6 * dt
+        vy += side.y * bend * 6 * dt
       }
     }
     for (const t of treesNear(trees, x, y)) {
@@ -163,14 +217,22 @@ export function simulate(h: Hole, start: Point, club: Club, direction: Point, po
         break
       }
       if (!rolling) {
+        const onGreen = ground === 'Green'
         const softness = ground === 'Sand' ? 0.12 : ground === 'Rough' ? 0.5 : 1
         event(ground === 'Sand' ? 'sand' : 'bounce')
-        vz = -vz * bounce * softness
-        const horizontal = (bounced ? 0.52 : retain) * softness
+        bounces++
+        const descent = Math.atan2(-vz, Math.hypot(vx, vy))
+        vz = -vz * bounce * softness * (onGreen ? green.bounce : 1)
+        let horizontal = (bounced ? 0.55 - spin * 0.3 : retain) * softness
+        if (onGreen) {
+          // Steep landings and backspin bite into the green.
+          const bite = bounced ? 1 : Math.max(0.55, 0.85 - descent * 0.35) * (1 - spin * 0.35)
+          horizontal *= bite * green.roll
+        }
         vx *= horizontal
         vy *= horizontal
         bounced = true
-        rolling = vz < 0.65
+        rolling = vz < 0.65 || (spin > 0.8 && bounces >= 2)
       }
       if (rolling) {
         if (ground === 'Green') {
@@ -178,19 +240,34 @@ export function simulate(h: Hole, start: Point, club: Club, direction: Point, po
           vy += h.slope.y * dt
         }
         const v = Math.hypot(vx, vy)
-        const factor = v ? Math.max(0, 1 - brake[ground] * dt / v) : 0
+        // Backspin keeps checking a rolling approach; putts roll true.
+        const check = club === 'Putter' ? 1 : (1 + spin * 0.6) / (ground === 'Green' ? green.roll : 1)
+        const factor = v ? Math.max(0, 1 - brake[ground] * check * dt / v) : 0
         vx *= factor
         vy *= factor
       }
     }
     const d = Math.hypot(x, y), v = Math.hypot(vx, vy)
-    if (z < 0.12 && d < cupRadius && v < 4.6) {
-      shot.sunk = true
-      event('cup')
-      x = y = z = 0
-      break
+    if (z < 0.12 && d < cupRadius && !lipped) {
+      // A ball crossing the middle of the cup can drop faster than one on the edge.
+      const offset = v ? Math.abs(x * vy - y * vx) / v / cupRadius : 0
+      const limit = 2.6 * (1 - offset * 0.7)
+      if (v < limit) {
+        shot.sunk = true
+        event('cup')
+        x = y = z = 0
+        break
+      }
+      if (rolling) {
+        lipped = true
+        event('lip')
+        const nx = x / (d || 1), ny = y / (d || 1)
+        const kick = v * 0.25
+        vx = vx * 0.7 + nx * kick
+        vy = vy * 0.7 + ny * kick
+      }
     }
-    if (!struckPin && z < 2.6 && d < 0.12) {
+    if (!struckPin && !rolling && z < 2.6 && d < 0.12) {
       event('pin')
       struckPin = true
       vx *= -0.27
@@ -209,14 +286,4 @@ export function simulate(h: Hole, start: Point, club: Club, direction: Point, po
 export function metres(p: Point) {
   const d = distance(p)
   return d < 10 ? d.toFixed(1) : String(Math.round(d))
-}
-
-// Where a shot would land with wind, before bounce and roll.
-export function landing(h: Hole, start: Point, club: Club, direction: Point, power: number): Point {
-  const carry = range(club, lie(h, start)) * power
-  const { loft } = clubs[club]
-  if (!loft) return { x: start.x + direction.x * carry, y: start.y + direction.y * carry }
-  const time = 2 * Math.sqrt(carry * gravity / (2 * Math.tan(loft * Math.PI / 180))) * Math.tan(loft * Math.PI / 180) / gravity
-  const push = 0.5 * windPush * time * time
-  return { x: start.x + direction.x * carry + h.wind.x * push, y: start.y + direction.y * carry + h.wind.y * push }
 }
