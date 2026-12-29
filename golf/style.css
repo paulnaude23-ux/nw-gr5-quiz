@@ -126,8 +126,8 @@ h1 span:nth-child(2) { color: var(--sun); font-size: 1.19em; margin-left: -.018e
   font-size: clamp(12px, 1.8dvh, 16px);
   white-space: nowrap;
 }
-.course span { flex: 1; text-align: center; padding: 0 6px; }
-.course button { padding: 6px 12px; border-radius: 18px; font-size: inherit; }
+.course span { flex: 1; text-align: center; padding: 0 4px; }
+.course button { padding: 6px 9px; border-radius: 18px; font-size: inherit; }
 .course button[aria-pressed='true'] { background: var(--sun); color: var(--pine); }
 .records {
   display: flex;
@@ -174,7 +174,17 @@ header button, footer button { pointer-events: auto; }
 .side button { pointer-events: auto; }
 .wind, .hint, .feedback { display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 28px; padding: 9px 14px; font-size: 14px; }
 .wind svg, .hint svg { color: var(--sun); }
-.map { right: max(12px, 50% - 260px); width: 72px; height: 112px; border-radius: 15px; border: 3px solid var(--cream); pointer-events: none; }
+.wind span { display: grid; line-height: 1.1; }
+.wind small { font-size: 10px; opacity: .8; }
+.map { right: max(12px, 50% - 260px); width: 72px; height: 112px; border-radius: 15px; border: 3px solid var(--cream); overflow: hidden; transition: width .18s, height .18s; }
+.map canvas { width: 100%; height: 100%; display: block; }
+.map.aiming { width: 120px; height: 186px; pointer-events: none; }
+.overview { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: var(--top) 14px var(--bottom); background: #0b3029; color: var(--cream); }
+.overview-head, .overview-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(100%, 460px); }
+.overview-head b { font: 400 22px var(--display); }
+.overview canvas { width: min(100%, (100dvh - 190px) * 2 / 3); aspect-ratio: 2 / 3; margin: auto 0; border-radius: 18px; border: 3px solid var(--cream); touch-action: none; }
+.overview-actions .action { color: var(--pine); min-height: 50px; font-size: 21px; }
 .feedback { top: 30%; width: max-content; max-width: 80%; text-align: center; }
 footer { bottom: var(--bottom); }
 .hint { width: max-content; margin: 0 auto 12px; }
@@ -185,8 +195,8 @@ main:has(.meter) .hint, main:has(.meter) .feedback { visibility: hidden; }
 .track { margin-top: 6px; background: #ffffff33; height: 9px; border-radius: 8px; overflow: hidden; }
 .track div { background: var(--sun); }
 .clubs { display: flex; padding: 6px; border-radius: 22px; gap: 4px; }
-.clubs button { position: relative; flex-direction: column; flex: 1; gap: 1px; height: 90px; font: 400 20px var(--display); border-radius: 16px; background: #ffffff0c; }
-.club-icon { width: 42px; height: 35px; filter: drop-shadow(0 2px 0 #103e3455); }
+.clubs button { position: relative; flex-direction: column; flex: 1; gap: 1px; height: 90px; min-width: 0; font: 400 18px var(--display); white-space: nowrap; border-radius: 16px; background: #ffffff0c; }
+.club-icon { width: 38px; height: 32px; filter: drop-shadow(0 2px 0 #103e3455); }
 .suggested { position: absolute; top: 6px; right: 7px; color: var(--sun); }
 .clubs button[aria-pressed=true] .suggested { color: var(--pine); }
 .clubs small { font: 850 13px 'Nunito Variable', sans-serif; opacity: .88; }
@@ -209,6 +219,7 @@ h2 { font: 400 36px/1.1 var(--display); margin: 0; }
 .close { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; }
 dialog .action { margin-top: 18px; min-height: 56px; font-size: 23px; }
 .link { margin: 24px auto 0; min-height: 36px; }
+.link + .link { margin-top: 6px; }
 .link svg { width: 19px; }
 .instructions { text-align: left; font-size: 15px; font-weight: 670; }
 .instructions b { font-weight: 960; }
@@ -237,14 +248,18 @@ th { font-weight: 960; }
   .hud small { font-size: 9px; }
   .hud b { font-size: 18px; }
   .map { width: 57px; height: 88px; }
+  .map.aiming { width: 100px; height: 156px; }
   .side, .map { top: calc(var(--top) + 75px); }
   .wind { font-size: 12px; padding: 7px 10px; }
-  .clubs button { font-size: 18px; }
+  .clubs button { font-size: 16px; }
+  .clubs small { font-size: 11px; }
+  .suggested { right: 4px; top: 4px; width: 12px; }
   .records span { padding: 0 14px; }
 }
 @media (max-height: 560px) and (orientation: landscape) {
   h1 { top: 24%; font-size: 17dvh; }
-  .start { width: 235px; gap: 8px; }
+  .start { width: 290px; gap: 6px; }
+  .course { font-size: 11px; padding: 2px; }
   .start .action { min-height: 10.5dvh; font-size: 5.2dvh; border-width: 2px; border-radius: 14px; }
   .records { padding: 6px 0; margin-top: 3px; }
   .side, .map { top: 10px; }

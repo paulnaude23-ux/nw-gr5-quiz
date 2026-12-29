@@ -20,9 +20,9 @@ function plan(hole: Hole, start: Point): Stroke {
   const reach = range(club, surface)
   const target = Math.min(1, Math.max(0.08, dist / reach))
   const powers = club === 'Putter'
-    ? Array.from({ length: 36 }, (_, i) => Math.min(1, Math.max(0.06, target * (0.72 + i * 0.02))))
+    ? Array.from({ length: 40 }, (_, i) => Math.min(1, Math.max(0.06, target * (0.8 + i * 0.015))))
     : [1, 0.96, 0.92, 0.88, target, Math.min(1, target + 0.08), Math.min(1, target + 0.14)]
-  const aims = Array.from({ length: club === 'Putter' ? 21 : 17 }, (_, i) => (i - (club === 'Putter' ? 10 : 8)) * 0.03)
+  const aims = club === 'Putter' ? Array.from({ length: 41 }, (_, i) => (i - 20) * 0.012) : Array.from({ length: 17 }, (_, i) => (i - 8) * 0.03)
   let best: Stroke & { score: number } | null = null
   for (const power of powers) {
     for (const aim of aims) {
@@ -129,7 +129,7 @@ test('plays all nine via touchscreen, records the score and restores ghost paths
     await expect(page.locator('.hud b').first()).toHaveText(`${i + 1}/9`)
     let start = hole.tee
     let strokes = 0
-    while (strokes < 10) {
+    while (strokes < 12) {
       const next = plan(hole, start)
       const angle = heading(start, hole) + next.aim
       const shot = simulate(hole, start, next.club, { x: Math.sin(angle), y: -Math.cos(angle) }, next.power)
@@ -154,6 +154,33 @@ test('plays all nine via touchscreen, records the score and restores ghost paths
   expect(await page.evaluate(() => JSON.parse(localStorage['pocket-links.v2']).round[7].paths.length)).toBeGreaterThan(0)
 })
 
+test('course map aims, a round resumes and 18 holes can be chosen', async ({ page }) => {
+  await page.getByRole('button', { name: '18', exact: true }).tap()
+  await page.getByText('Play 18 Holes').tap()
+  await expect(page.locator('.hud b').first()).toHaveText('1/18')
+  await page.getByLabel('Scorecard').tap()
+  await expect(page.locator('tbody tr')).toHaveCount(18)
+  await page.getByLabel('Close').tap()
+  await chooseClub(page, '9 Iron')
+  await page.getByLabel('Open course map').tap()
+  const overview = page.getByRole('dialog', { name: 'Course map' })
+  const box = (await overview.locator('canvas').boundingBox())!
+  await page.touchscreen.tap(box.x + box.width * 0.45, box.y + box.height * 0.5)
+  await expect(overview).toContainText(/\d+ m · /)
+  await overview.getByText('Done').tap()
+  await expect(overview).toHaveCount(0)
+  await touchSwing(page, 'Wood', 0.6, 0)
+  await waitForShot(page)
+  const left = await page.locator('.hud b').nth(3).textContent()
+  await page.reload()
+  await page.getByText('Resume Hole 1').tap()
+  await expect(page.locator('.hud b').nth(2)).toHaveText('1')
+  await expect(page.locator('.hud b').nth(3)).toHaveText(left!)
+  await page.getByLabel('Menu').tap()
+  await page.getByText('Abandon round').tap()
+  await expect(page.getByText('Resume Hole 1')).toHaveCount(0)
+})
+
 test('back nine starts on State Mines hole 10', async ({ page }) => {
   await page.getByRole('button', { name: 'Back 9' }).tap()
   await page.getByText('Play 9 Holes').tap()
@@ -167,7 +194,7 @@ test('mouse swing, daily clipboard and repeat-day persistence', async ({ page })
   const daily = dailyHole('2026-12-28')
   for (let play = 0; play < 2; play++) {
     await page.getByText('Daily Hole').click()
-    await mouseSwing(page, 'Iron', 0.83, 4 * Math.PI / 180)
+    await mouseSwing(page, 'Iron', 0.715, 0.108)
     await expect(page.getByText('Hole-in-One!')).toBeVisible()
     await page.getByText('Share Result').click()
     await expect(page.getByText('Copied!')).toBeVisible()

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { dailyHole, distance, lie, pin, practiceHole, stateMines, type Hole } from '../golf/course.ts'
-import { heading, range, simulate, suggest, swing } from '../golf/physics.ts'
-import { complete, readRecords, replay, scoreName, shareResult, streak } from '../golf/records.ts'
+import { clubs, heading, landing, range, simulate, suggest, swing } from '../golf/physics.ts'
+import { bestOf, complete, readRecords, replay, scoreName, shareResult, streak } from '../golf/records.ts'
 
-const flat: Hole = { ...practiceHole, wind: pin, slope: pin, water: [], sand: [], tee: { x: 0, y: 128 } }
+const flat: Hole = { ...practiceHole, wind: pin, slope: pin, water: [], sand: [], trees: [], tee: { x: 0, y: 128 } }
 const up = { x: 0, y: -1 }
 const right = { x: 1, y: 0 }
 
@@ -40,7 +40,7 @@ test('swing uses downward travel for power, sideways aim, and an upswing to stri
   assert.equal(struck.strike, true)
   assert.equal(struck.power, 1)
   assert.ok(Math.abs(heading(tee)) < 1e-9)
-  assert.equal(suggest('Rough', 130), 'Wood')
+  assert.equal(suggest('Rough', 140), 'Wood')
   assert.equal(suggest('Fairway', 130), 'Iron')
   assert.equal(suggest('Sand', 180), 'Wedge')
   assert.equal(suggest('Green', 12), 'Putter')
@@ -50,7 +50,7 @@ test('swing uses downward travel for power, sideways aim, and an upswing to stri
 test('flight clears water and sand; impact bounces and runs past initial carry', () => {
   const carry = 85
   const h: Hole = { ...flat, water: [[0, 103, 20, 8, 0]], sand: [[0, 68, 20, 8, 0]] }
-  const shot = simulate(h, h.tee, 'Iron', up, carry / 152)
+  const shot = simulate(h, h.tee, 'Iron', up, carry / clubs.Iron.range)
   assert.equal(shot.penalty, false)
   for (const surface of ['Water', 'Sand']) {
     assert.ok(shot.frames.some(f => lie(h, f) === surface && f.z > 2))
@@ -61,14 +61,14 @@ test('flight clears water and sand; impact bounces and runs past initial carry',
   assert.ok(shot.frames[impact + 2].z > 0)
   assert.ok(shot.end.y < h.tee.y - carry - 1)
   assert.equal(shot.frames.at(-1)?.z, 0)
-  const bunker = simulate(h, h.tee, 'Wedge', up, 60 / 78)
+  const bunker = simulate(h, h.tee, 'Wedge', up, 60 / clubs.Wedge.range)
   assert.equal(bunker.events[0].type, 'sand')
   assert.equal(lie(h, bunker.end), 'Sand')
 })
 
 test('water drops on the bank and OB replays the shot, each costing one extra stroke', () => {
   const lake: Hole = { ...flat, water: [[0, 90, 30, 10, 0]] }
-  const splash = simulate(lake, flat.tee, 'Wedge', up, 38 / 78)
+  const splash = simulate(lake, flat.tee, 'Wedge', up, 38 / clubs.Wedge.range)
   assert.equal(splash.events.at(-1)?.type, 'water')
   assert.ok(splash.end.y > 100 && splash.end.y < 101)
   assert.notEqual(lie(lake, splash.end), 'Water')
@@ -134,8 +134,27 @@ test('mapped holes aim down the fairway and keep back nine records apart', () =>
   assert.ok(Math.abs(heading(h.tee, h)) > 0.1)
   assert.equal(heading({ x: 0, y: 100 }, h), 0)
   const one = replay([simulate(flat, { x: 0, y: 4 }, 'Putter', up, 0.14)])
-  const saved = complete(readRecords(), Array(9).fill(one), '', true)
+  const saved = complete(readRecords(), Array(9).fill(one), '', 'back')
   assert.equal(saved.backBest, 9)
   assert.equal(saved.best, null)
   assert.equal(saved.holes['18'].strokes, 1)
+})
+
+test('trees stop shots, a drifting upswing curves them and wind shifts the landing', () => {
+  const wooded: Hole = { ...flat, trees: [{ x: 0, y: 110, r: 4, kind: 'oak' }] }
+  const blocked = simulate(wooded, flat.tee, 'Wood', up, 0.5)
+  assert.equal(blocked.events[0].type, 'tree')
+  assert.ok(blocked.end.y > 90)
+  const loaded = swing(null, 0, 164, 160, 'Iron', flat.tee)!
+  assert.equal(swing(loaded, 0, 100, 160, 'Iron', flat.tee)!.curve, 0)
+  const sliced = swing(loaded, 60, 100, 160, 'Iron', flat.tee)!
+  assert.ok(sliced.curve > 0)
+  assert.ok(simulate(flat, flat.tee, 'Iron', up, 0.6, sliced.curve).end.x > 3)
+  const windy = { ...flat, wind: { x: 5, y: 0 } }
+  const shot = simulate(windy, flat.tee, 'Iron', up, 0.6)
+  const impact = shot.frames[shot.events[0].index]
+  assert.ok(distance(impact, landing(windy, flat.tee, 'Iron', up, 0.6)) < 2)
+  assert.equal(suggest('Fairway', 100), '9 Iron')
+  const one = replay([simulate(flat, { x: 0, y: 4 }, 'Putter', up, 0.14)])
+  assert.equal(bestOf(complete(readRecords(), Array(18).fill(one), '', 'full'), 'full').score, 18)
 })

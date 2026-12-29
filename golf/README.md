@@ -7,11 +7,13 @@ Use `npm run preview` to try that production build.
 
 Choose a club before each shot. The star marks the suggested club. Swipe **down** on the
 course to set power, slide left or right to aim, then swipe **up** in the same gesture to
-strike. Lift before the upswing to cancel. Dots show nominal carry or flat-green putting
-range; allow for wind in flight, bounce and roll after landing, and the animated downhill
-arrows on the green. The camera sits behind the ball and faces the cup, or the fairway ahead on long holes.
+strike. A crooked upswing curves the shot. Lift before the upswing to cancel. Dots show
+where the ball lands with wind, or flat-green putting range; allow for bounce and roll after
+landing, trees in the way, and the animated downhill arrows on the green. Tap the minimap
+to open the course map and choose an aim point. The camera sits behind the ball and faces the cup, or the fairway ahead on long holes.
 
-The course is State Mines Country Club, split into a front nine and a back nine. Its
+The course is State Mines Country Club. Play the front nine, the back nine or all 18.
+An unfinished round is saved and can be resumed from the title screen. Its
 fairways, greens, bunkers, water, tees and trees come from the Tagshot hole editor and are
 stored in `state-mines.ts`. To refresh them, run
 `node scripts/import-tagshot.mjs <path-to-hole-editor>`.

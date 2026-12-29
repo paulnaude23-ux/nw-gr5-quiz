@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import { lie, type Hole, type Point } from './course'
-import { draw, makeCourse, makeDetail, minimap } from './paint'
+import { X } from 'lucide-react'
+import { distance, lie, type Hole, type Point } from './course'
+import { draw, makeCourse, makeDetail, mapFrame, minimap } from './paint'
 import { address, chase } from './camera'
 import { landscape } from './landscape'
 import { fps, metres, swing, range, simulate, type Club, type Frame, type Shot, type Swing } from './physics'
@@ -10,6 +11,8 @@ type Props = {
   hole: Hole
   start: Point
   club: Club | null
+  target: Point | null
+  onTarget: (target: Point | null) => void
   onNeedClub: () => void
   muted: boolean
   blocked: boolean
@@ -26,9 +29,11 @@ export function Field(props: Props) {
   const ground = useRef<HTMLDivElement>(null)
   const sky = useRef<HTMLCanvasElement>(null)
   const map = useRef<HTMLCanvasElement>(null)
+  const big = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ id: number; x: number; y: number; swing: Swing | null } | null>(null)
   const flight = useRef<Playback | null>(null)
   const [aim, setAim] = useState<Swing | null>(null)
+  const [open, setOpen] = useState(false)
   const latest = useRef({ ...props, aim })
   useLayoutEffect(() => { latest.current = { ...props, aim } })
 
@@ -37,6 +42,7 @@ export function Field(props: Props) {
     setAim(null)
   }
   useEffect(() => { cancel() }, [props.blocked, props.club])
+  useEffect(() => { if (props.blocked) setOpen(false) }, [props.blocked])
 
   useEffect(() => {
     const { hole: h } = props
@@ -50,7 +56,7 @@ export function Field(props: Props) {
     let detailAt: Point | null = null
     if (h.map) ground.current!.append(patch)
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const camera = address(h.tee, h)
+    const camera = address(latest.current.start, h)
     let width = 0, height = 0
     let last = performance.now(), request = 0
     function resize() {
@@ -66,7 +72,7 @@ export function Field(props: Props) {
     function animate(now: number) {
       const dt = Math.max(0, Math.min(0.05, (now - last) / 1000))
       last = now
-      const { start, onFinish, onDistance, muted, club, aim, ghost } = latest.current
+      const { start, onFinish, onDistance, muted, club, aim, ghost, target: chosen } = latest.current
       let ball: Frame = { ...start, z: 0 }
       let trail: Frame[] = [], shake = 0
       let travel = aim ? Math.sqrt(aim.power) : 0
@@ -91,7 +97,7 @@ export function Field(props: Props) {
           onFinish(shot)
         }
       }
-      const target = address(start, h)
+      const target = address(start, h, chosen)
       if (playing && club !== 'Putter') {
         target.x = ball.x
         target.y = ball.y
@@ -100,12 +106,15 @@ export function Field(props: Props) {
       }
       chase(camera, target, reduced || aim ? 1 : 1 - Math.exp(-dt * 8))
       if (h.map && detailAt !== start) {
-        detail = makeDetail(h.map, start, patch)
+        detail = makeDetail(h, h.map, start, patch)
         detailAt = start
       }
-      const view = { h, atlas, detail, camera, ball, aim, club, travel, origin: start, ghost: playing ? null : ghost, trail, time: now / 1000, shake }
+      const view = { h, atlas, detail, camera, ball, aim, club, travel, origin: start, target: playing ? null : chosen,
+        ghost: playing ? null : ghost, trail, time: now / 1000, shake }
       draw(c, view, width, height)
       minimap(mini, view)
+      const large = big.current?.getContext('2d')
+      if (large) minimap(large, view, true)
       request = requestAnimationFrame(animate)
     }
     resize()
@@ -132,19 +141,29 @@ export function Field(props: Props) {
   function update(e: PointerEvent<HTMLCanvasElement>, release: boolean) {
     const gesture = drag.current
     if (!gesture || e.pointerId !== gesture.id || props.blocked || !props.club) return
-    const { hole, start, club, muted, onStrike } = props
+    const { hole, start, club, muted, onStrike, target } = props
     const max = Math.min(186, e.currentTarget.clientHeight * 0.21, e.currentTarget.clientWidth * 0.4)
-    const shotAim = swing(gesture.swing, e.clientX - gesture.x, e.clientY - gesture.y, max, club, start, hole)
+    const shotAim = swing(gesture.swing, e.clientX - gesture.x, e.clientY - gesture.y, max, club, start, hole, target)
     gesture.swing = shotAim
     if (!shotAim?.strike) return release ? cancel() : setAim(shotAim)
     cancel()
-    const shot = simulate(hole, start, club, shotAim.direction, shotAim.power)
+    const shot = simulate(hole, start, club, shotAim.direction, shotAim.power, shotAim.curve)
     const drive = club === 'Wood' && shotAim.power >= 0.8
     if (!muted) play(club === 'Putter' ? 'putt' : 'strike')
     navigator.vibrate?.(drive ? 24 : 9)
     flight.current = { shot, index: -1, startTime: performance.now() + 90 + (drive ? 62 : 0), drive, power: shotAim.power }
     onStrike()
   }
+  function pick(e: PointerEvent<HTMLCanvasElement>) {
+    const node = e.currentTarget
+    const box = node.getBoundingClientRect()
+    const frame = mapFrame(props.hole, node.width, node.height)
+    const px = (e.clientX - box.left - node.clientLeft) / node.clientWidth * node.width
+    const py = (e.clientY - box.top - node.clientTop) / node.clientHeight * node.height
+    const point = { x: (px - frame.x) / frame.z, y: (py - frame.y) / frame.z }
+    if (distance(point, props.start) > 1) props.onTarget(point)
+  }
+  const carry = aim && props.club ? range(props.club, lie(props.hole, props.start)) * aim.power : 0
   return <>
     <canvas className="sky" ref={sky} aria-hidden="true" />
     <div className="ground" ref={ground} aria-hidden="true" />
@@ -152,10 +171,26 @@ export function Field(props: Props) {
       onContextMenu={e => e.preventDefault()} onPointerDown={begin}
       onPointerMove={e => update(e, false)} onPointerUp={e => update(e, true)}
       onPointerCancel={cancel} onLostPointerCapture={cancel} />
-    <canvas className="map" width="144" height="224" ref={map} aria-label="Live hole map" />
+    <button className={aim ? 'map aiming' : 'map'} aria-label="Open course map" disabled={props.blocked}
+      onClick={() => setOpen(true)}>
+      <canvas width="288" height="448" ref={map} />
+    </button>
+    {open && <div className="overview" role="dialog" aria-label="Course map">
+      <div className="overview-head">
+        <b>{props.target ? `${Math.round(distance(props.target, props.start))} m · ${lie(props.hole, props.target)}` : 'Tap the map to aim'}</b>
+        <button className="circle" aria-label="Close course map" onClick={() => setOpen(false)}><X /></button>
+      </div>
+      <canvas width="600" height="900" ref={big} aria-label="Tap to choose an aim point"
+        onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); pick(e) }}
+        onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) pick(e) }} />
+      <div className="overview-actions">
+        <button className="action secondary" onClick={() => props.onTarget(null)}>Reset aim</button>
+        <button className="action" onClick={() => setOpen(false)}>Done</button>
+      </div>
+    </div>}
     {aim && props.club && <div className="meter">
       <div><span>{Math.round(aim.power * 100)}%</span><strong>↑ Swipe up</strong>
-        <span>{props.club === 'Putter' ? 'Roll' : 'Carry'} {(range(props.club, lie(props.hole, props.start)) * aim.power).toFixed(1)} m</span></div>
+        <span>{props.club === 'Putter' ? 'Roll' : 'Carry'} {carry.toFixed(1)} m</span></div>
       <div className="track"><div style={{ width: `${aim.power * 100}%` }} /></div>
     </div>}
   </>

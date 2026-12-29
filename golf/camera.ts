@@ -3,8 +3,8 @@ import { heading, type Frame } from './physics.ts'
 
 export type Camera = Point & { yaw: number; back: number; lift: number }
 
-export function address(ball: Point, h?: Hole): Camera {
-  return { ...ball, yaw: heading(ball, h), back: Math.min(16, Math.max(3.2, distance(ball) * 0.3 + 3)), lift: 0 }
+export function address(ball: Point, h?: Hole, aim?: Point | null): Camera {
+  return { ...ball, yaw: heading(ball, h, aim), back: Math.min(16, Math.max(5, distance(ball) * 0.45 + 4)), lift: 0 }
 }
 
 export function chase(camera: Camera, target: Camera, amount: number) {

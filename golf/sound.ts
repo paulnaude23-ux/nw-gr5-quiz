@@ -51,6 +51,10 @@ export function play(effect: Impact | 'strike' | 'putt') {
       noise(950, 0.3, 0.65)
       tone(123, 57, 0.13, 0.36)
       break
+    case 'tree':
+      noise(2400, 0.22, 0.45)
+      tone(320, 140, 0.12, 0.3)
+      break
     case 'out': tone(300, 92, 0.45, 0.19); break
     case 'water':
       noise(3100, 0.64, 0.52)

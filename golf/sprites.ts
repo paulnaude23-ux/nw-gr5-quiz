@@ -178,8 +178,8 @@ function clubModel(name: Club): Face[] {
     faces.push({ points: [[-0.12, faceAt - 0.05, 1.07], [0.12, faceAt - 0.05, 1.07], [0.12, faceAt - 1.15, 1.07], [-0.12, faceAt - 1.15, 1.07]], color: rgb('#e55b36'), shine: 0 })
     heel = [-1.85, faceAt - 0.45, 1.05]
   } else {
-    const loft = name === 'Wedge' ? 1.25 : 0.65
-    const tall = name === 'Wedge' ? 2.15 : 1.85
+    const loft = name === 'Wedge' ? 1.25 : name === '9 Iron' ? 0.95 : 0.6
+    const tall = name === 'Wedge' ? 2.15 : name === '9 Iron' ? 2 : 1.8
     // Blade sections from heel to toe; the face leans back with loft.
     const lean = (u: number) => faceAt - loft * u / tall
     const backAt = (u: number, top: number) => {

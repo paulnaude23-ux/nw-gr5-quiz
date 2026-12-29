@@ -1,4 +1,4 @@
-import { distance, type Hole } from './course.ts'
+import { distance, rounds, type Hole, type Round } from './course.ts'
 import type { Frame, Shot } from './physics.ts'
 
 type Replay = { strokes: number; paths: Frame[][] }
@@ -12,10 +12,12 @@ export type Records = {
   round: Replay[]
   backBest: number | null
   backRound: Replay[]
+  fullBest: number | null
+  fullRound: Replay[]
 }
 
 const storageKey = 'pocket-links.v2'
-const empty: Records = { best: null, streak: 0, day: '', muted: false, ghost: false, holes: {}, round: [], backBest: null, backRound: [] }
+const empty: Records = { best: null, streak: 0, day: '', muted: false, ghost: false, holes: {}, round: [], backBest: null, backRound: [], fullBest: null, fullRound: [] }
 
 export function readRecords(): Records {
   try {
@@ -43,9 +45,12 @@ export function streak(records: Records, day: string) {
 
 export const total = (scores: Replay[]) => scores.reduce((sum, s) => sum + s.strokes, 0)
 
-export function complete(records: Records, round: Replay[], day: string, back = false): Records {
+const slots = { front: ['best', 'round'], back: ['backBest', 'backRound'], full: ['fullBest', 'fullRound'] } as const
+export const bestOf = (records: Records, kind: Round) => ({ score: records[slots[kind][0]], round: records[slots[kind][1]] })
+
+export function complete(records: Records, round: Replay[], day: string, kind: Round = 'front'): Records {
   const result = round[round.length - 1]
-  const key = day || String(round.length + (back ? 9 : 0))
+  const key = day || String(round.length + (kind === 'back' ? 9 : 0))
   const next = { ...records, holes: { ...records.holes } }
   if (!next.holes[key] || result.strokes < next.holes[key].strokes) next.holes[key] = result
   if (day && day !== records.day) {
@@ -53,9 +58,9 @@ export function complete(records: Records, round: Replay[], day: string, back = 
     next.day = day
     delete next.holes[records.day]
   }
-  const [best, saved] = back ? ['backBest', 'backRound'] as const : ['best', 'round'] as const
+  const [best, saved] = slots[kind]
   const previous = records[best]
-  if (!day && round.length === 9 && (previous === null || total(round) < previous)) {
+  if (!day && round.length === rounds[kind].length && (previous === null || total(round) < previous)) {
     next[saved] = round
     next[best] = total(round)
   }
@@ -77,11 +82,31 @@ export function scoreName(strokes: number, par: number) {
 }
 
 export function shareResult(h: Hole, day: string, shots: Shot[]) {
-  const icons = { Wood: '🚀', Iron: '🏌️', Wedge: '🌙', Putter: '⛳' }
+  const icons = { Wood: '🚀', Iron: '🏌️', '9 Iron': '🎯', Wedge: '🌙', Putter: '⛳' }
   const arrows = ['➡️', '↘️', '⬇️', '↙️', '⬅️', '↖️', '⬆️', '↗️']
   const direction = Math.round(Math.atan2(h.wind.y, h.wind.x) * 4 / Math.PI)
   const { strokes } = replay(shots)
   return `⛳ Pocket Links · ${day}\nPar ${h.par} · ${strokes} stroke${strokes === 1 ? '' : 's'} · ${scoreName(strokes, h.par)}\n` +
     `💨 ${Math.round(distance(h.wind))} m/s ${arrows[(direction + 8) % 8]}\n` +
     shots.map(s => icons[s.club] + (s.penalty ? '➕' : '')).join('')
+}
+
+export type Progress = { kind: Round; day: string; number: number; round: Replay[]; shots: Shot[] }
+const progressKey = 'pocket-links.progress'
+
+export function readProgress(): Progress | null {
+  try {
+    const p = JSON.parse(localStorage.getItem(progressKey) ?? 'null')
+    if (!p || !rounds[p.kind as Round] || !Array.isArray(p.round) || !Array.isArray(p.shots)) return null
+    if (p.day && p.day !== utcDay()) return null
+    if (p.number < 0 || p.number >= rounds[p.kind as Round].length) return null
+    return p
+  } catch { return null }
+}
+
+export function saveProgress(p: Progress | null) {
+  try {
+    if (p) localStorage.setItem(progressKey, JSON.stringify(p))
+    else localStorage.removeItem(progressKey)
+  } catch { /* Session-only play. */ }
 }

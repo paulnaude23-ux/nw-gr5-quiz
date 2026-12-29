@@ -14,12 +14,20 @@ export type Hole = {
   water: Oval[]
   sand: Oval[]
   bounds: number
+  trees?: Tree[]
   map?: CourseMap
 }
 
 export type Box = [left: number, top: number, right: number, bottom: number]
 export type Ring = { points: number[]; box: Box }
 export type Tree = { x: number; y: number; r: number; kind: string }
+
+// Collision shape of a tree, matching the sprite drawn for it.
+export function canopy(t: Tree) {
+  if (t.kind === 'pine') return { r: t.r * 0.6, low: 0, high: t.r * 3 }
+  if (t.kind === 'bush') return { r: t.r * 0.75, low: 0, high: t.r * 0.8 }
+  return { r: t.r * 0.7, low: t.r * 0.45, high: t.r * 1.8 }
+}
 export type CourseMap = {
   number: number
   green: Ring[]
@@ -70,11 +78,33 @@ function hole(name: string, length: number, teeX: number, speed: number, wind: n
       fairway.push([x + dx * t, y + dy * t, r + dr * t])
     }
   }
+  const bounds = Math.max(59, ...path.map(([x]) => Math.abs(x) + 36))
+  const tee = { x: teeX, y: length }
   return {
-    name, par: length > 200 ? 4 : 3, tee: { x: teeX, y: length },
-    wind: polar(wind, speed), slope: polar(slope, 0.31), fairway, water, sand,
-    bounds: Math.max(59, ...path.map(([x]) => Math.abs(x) + 36)),
+    name, par: length > 200 ? 4 : 3, tee,
+    wind: polar(wind, speed), slope: polar(slope, 0.31), fairway, water, sand, bounds,
   }
+}
+
+const planted = new WeakMap<Bend[], Tree[]>()
+export function treesOf(h: Hole): Tree[] {
+  if (h.trees) return h.trees
+  let trees = planted.get(h.fairway)
+  if (trees) return trees
+  trees = []
+  const { bounds, tee, fairway } = h
+  const rand = randomSource(Math.floor(tee.y * 97 + tee.x * 13))
+  const left = -bounds - 45, top = -81, width = -2 * left, height = tee.y + 156
+  for (let i = 0; i < 920; i++) {
+    const x = left + rand() * width, y = top + rand() * height
+    const r = 2 + rand() * 4.2
+    if (distance({ x, y }, tee) < 11 + r || Math.abs(Math.abs(x) - bounds) < r) continue
+    if (fairway.some(([fx, fy, fr]) => Math.hypot(x - fx, y - fy) < fr + 5 + r)) continue
+    if ([...h.water, ...h.sand].some(([cx, cy, rx, ry, a]) => inside({ x, y }, [cx, cy, rx + r, ry + r, a]))) continue
+    trees.push({ x, y, r, kind: 'pine' })
+  }
+  planted.set(fairway, trees)
+  return trees
 }
 
 export const practiceHole = hole('Practice', 128, -6, 2, -25, 30,
@@ -144,7 +174,7 @@ export const stateMines: Hole[] = course.holes.map(m => {
   const tee = { x: m.tee[0], y: m.tee[1] }
   const green = m.green.map(ring), fairway = m.fairway.map(ring), sand = m.bunker.map(ring)
   const water = m.water.map(ring), tees = m.tees.map(ring)
-  const trees = m.trees.map(([x, y, r, kind]) => ({ x, y, r, kind }))
+  const trees = m.trees.map(([x, y, r, kind]) => ({ x, y, r: Math.min(r, 6) * 0.75, kind }))
   const boxes = [...green, ...fairway, ...sand, ...tees].map(r => r.box)
   const box: Box = [
     Math.min(-30, ...boxes.map(b => b[0])) - 32,
@@ -156,13 +186,15 @@ export const stateMines: Hole[] = course.holes.map(m => {
   rand()
   return {
     name: `State Mines ${m.hole}`, par: m.par, tee,
-    wind: polar(rand() * 360, 2 + Math.floor(rand() * 4)), slope: polar(rand() * 360, 0.31),
-    fairway: [], water: [], sand: [], bounds: Math.max(-box[0], box[2]),
+    wind: polar(rand() * 360, 3 + Math.floor(rand() * 4)), slope: polar(rand() * 360, 0.31),
+    fairway: [], water: [], sand: [], trees, bounds: Math.max(-box[0], box[2]),
     map: { number: m.hole, green, fairway, sand, water, tees, trees, area: box, route: fairwayRoute(fairway, tee) },
   }
 })
 export const holes = stateMines.slice(0, 9)
 export const backNine = stateMines.slice(9)
+export type Round = 'front' | 'back' | 'full'
+export const rounds: Record<Round, Hole[]> = { front: holes, back: backNine, full: stateMines }
 
 export function lie(h: Hole, p: Point): Lie {
   const m = h.map

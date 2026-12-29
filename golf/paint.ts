@@ -1,11 +1,10 @@
-import { area, distance, green, greenBox, inside, lie, onGreen, randomSource, within, type CourseMap, type Hole, type Oval, type Point, type Ring } from './course'
-import { clubs, type Frame, type Swing, type Club, range } from './physics'
+import { area, distance, green, greenBox, inside, lie, onGreen, randomSource, treesOf, within, type CourseMap, type Hole, type Oval, type Point, type Ring } from './course'
+import { ballRadius, clubs, cupRadius, landing, type Frame, type Swing, type Club, range } from './physics'
 import { projection, type Camera } from './camera'
 import { drawBall, drawClub, leafSprite, pineSprite } from './sprites'
 
 type Context = CanvasRenderingContext2D
 const tau = Math.PI * 2
-const ballRadius = 0.36
 
 function oval(c: Context, color: string, x: number, y: number, rx: number, ry = rx, rotation = 0) {
   c.beginPath()
@@ -129,14 +128,14 @@ export function makeCourse(h: Hole) {
   if (h.map) {
     paintMap(c, h.map, rand)
     const sprites = new Map<string, HTMLCanvasElement>()
-    h.map.trees.forEach((tree, i) => {
+    treesOf(h).forEach((tree, i) => {
       const key = `${tree.kind}${i % 3}`
       if (!sprites.has(key)) sprites.set(key, leafSprite(tree.kind, i))
-      const { x, y } = tree, r = Math.min(tree.r, 6) * 0.75
+      const { x, y, r } = tree
       trees.push({ x, y, r, sprite: sprites.get(key)!, tall: 2 })
       oval(c, '#0b452f66', x + r * 0.5, y + r * 0.35, r * 1.05, r * 0.7, 0.65)
     })
-  } else paintDaily(c, h, rand, trees, left, top, width, height)
+  } else paintDaily(c, h, rand, trees, width, height)
   // Fine turf gives the foreground texture as it approaches the camera.
   for (let i = 0; i < 28000 * spread; i++) {
     const x = l + rand() * (r - l), y = t + rand() * (b - t)
@@ -158,7 +157,7 @@ export function makeCourse(h: Hole) {
 }
 
 function paintDaily(c: Context, h: Hole, rand: () => number, trees: { x: number; y: number; r: number; sprite: HTMLCanvasElement; tall: number }[],
-  left: number, top: number, width: number, height: number) {
+  width: number, height: number) {
   for (const [color, growth] of [['#41944d', 5], ['#65b451', 3], ['#91ce54', 0.6], ['#82c650', 0]] as const) {
     for (const [x, y, r] of h.fairway) oval(c, color, x, y, r + growth)
   }
@@ -197,22 +196,17 @@ function paintDaily(c: Context, h: Hole, rand: () => number, trees: { x: number;
   oval(c, '#367940', x, y + 0.5, 8, 5)
   oval(c, '#82c850', x, y, 7, 4)
   const sprites = [0, 1, 2].map(pineSprite)
-  for (let i = 0; i < 920; i++) {
-    const x = left + rand() * width, y = top + rand() * height
-    const r = 2 + rand() * 4.2
-    if (distance({ x, y }, h.tee) < 11 + r || Math.abs(Math.abs(x) - h.bounds) < r) continue
-    if (h.fairway.some(([fx, fy, fr]) => Math.hypot(x - fx, y - fy) < fr + 5 + r)) continue
-    if ([...h.water, ...h.sand].some(([cx, cy, rx, ry, a]) => inside({ x, y }, [cx, cy, rx + r, ry + r, a]))) continue
+  treesOf(h).forEach(({ x, y, r }, i) => {
     trees.push({ x, y, r, sprite: sprites[i % 3], tall: 4 })
     c.shadowColor = '#083d2b77'
     c.shadowBlur = 8
     oval(c, '#0b452f66', x + r * 0.85, y + r * 0.6, r * 1.65, r * 0.82, 0.65)
     c.shadowBlur = 0
-  }
+  })
 }
 
 // A sharper patch of the mapped course around the ball, laid over the atlas.
-export function makeDetail(m: CourseMap, at: Point, canvas: HTMLCanvasElement) {
+export function makeDetail(h: Hole, m: CourseMap, at: Point, canvas: HTMLCanvasElement) {
   const size = 64, density = 16
   const left = at.x - size / 2, top = at.y - size * 0.7
   canvas.width = canvas.height = size * density
@@ -235,8 +229,7 @@ export function makeDetail(m: CourseMap, at: Point, canvas: HTMLCanvasElement) {
     line(c, i % 2 ? '#cff37733' : '#154e3630', 0.16, x, y, x + 0.27, y - 0.44)
   }
   paintMap(c, m, rand)
-  for (const tree of m.trees) {
-    const { x, y } = tree, tr = Math.min(tree.r, 6) * 0.75
+  for (const { x, y, r: tr } of treesOf(h)) {
     if (Math.abs(x - at.x) < size && Math.abs(y - at.y) < size) oval(c, '#0b452f66', x + tr * 0.5, y + tr * 0.35, tr * 1.05, tr * 0.7, 0.65)
   }
   for (let i = 0; i < 9000; i++) {
@@ -263,26 +256,31 @@ type View = {
   club: Club | null
   travel: number
   origin: Point
+  target: Point | null
   ghost: Frame[] | null
   trail: Frame[]
   time: number
   shake: number
 }
 
-function flag(c: Context, zoom: number, time: number) {
+function flag(c: Context, zoom: number, time: number, cup: number, wind: number) {
   c.save()
-  const radius = Math.min(22, Math.max(3.5, 0.48 * zoom))
-  oval(c, '#f0ffb9', 0, 0, radius + 1.5, radius * 0.64 + 1.5)
-  oval(c, '#153f2e', 0, 0, radius, radius * 0.64)
-  const scale = Math.min(1.8, Math.max(0.7, zoom * 0.07))
+  oval(c, '#f0ffb9', 0, 0, cup + 1.2, cup * 0.64 + 1.2)
+  oval(c, '#153f2e', 0, 0, cup, cup * 0.64)
+  const scale = Math.min(1.6, Math.max(0.6, cup * 0.07, zoom * 0.04))
   c.scale(scale, scale)
   line(c, '#1840264d', 3, 0, 0, 27, 14)
   line(c, '#284b38', 3.8, 0, 0, 0, -51)
   line(c, '#ffffff', 2, -0.5, -2, -0.5, -51)
+  // The pennant streams downwind and droops in a light breeze.
+  const strength = Math.min(1, Math.abs(wind) / 6)
+  const reach = (wind < 0 ? -1 : 1) * (10 + 22 * strength)
+  const droop = (1 - strength) * 14
+  const flutter = Math.sin(time * (3 + strength * 8)) * (1 + strength * 2.5)
   c.beginPath()
   c.moveTo(0, -51)
-  c.quadraticCurveTo(11, -57, 28, -43 + Math.sin(time * 4) * 2)
-  c.quadraticCurveTo(11, -42, 0, -32)
+  c.quadraticCurveTo(reach * 0.4, -57 + droop * 0.4, reach, -43 + droop + flutter)
+  c.quadraticCurveTo(reach * 0.4, -42 + droop * 0.4, 0, -32)
   c.closePath()
   c.fillStyle = '#ff4936'
   c.fill()
@@ -295,7 +293,7 @@ function flag(c: Context, zoom: number, time: number) {
 
 export function draw(c: Context, view: View, width: number, height: number) {
   if (!width || !height) return
-  const { h, atlas, detail, ball, camera, aim, club, travel, origin, ghost, trail, time, shake } = view
+  const { h, atlas, detail, ball, camera, aim, club, travel, origin, target, ghost, trail, time, shake } = view
   const { project, matrix } = projection(camera, width, height, shake * Math.sin(time * 170), shake * Math.cos(time * 201))
   for (const layer of detail ? [atlas, detail] : [atlas]) {
     const transform = `matrix3d(${matrix(layer.left, layer.top, layer.density).join(',')})`
@@ -307,6 +305,14 @@ export function draw(c: Context, view: View, width: number, height: number) {
   const ground = project({ x: ball.x, y: ball.y })
   const center = project(ball)
   const screen = (p: ReturnType<typeof project>) => p.depth > 0 && p.y > 0.235 * height && p.y < height
+  const wx = Math.cos(camera.yaw) * h.wind.x + Math.sin(camera.yaw) * h.wind.y
+  const wy = -Math.sin(camera.yaw) * h.wind.x + Math.cos(camera.yaw) * h.wind.y
+  const breeze = distance(h.wind)
+  // One shared enlargement keeps the ball and the cup in proportion.
+  const stance = project(origin)
+  const natural = ballRadius * Math.max(0.01, project(camera).scale)
+  const size = Math.min(height * 0.012, width * 0.024, Math.max(5.5, natural))
+  const enlarge = size / natural
 
   const lakes: Oval[] = h.map
     ? h.map.water.map(({ box: [x0, y0, x1, y1] }) => [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, 0])
@@ -335,7 +341,12 @@ export function draw(c: Context, view: View, width: number, height: number) {
     const inLane = Math.abs(p.x - width / 2) < r + 56 && top < ground.y + 12 && p.y > cup.y - 8
     const nearBall = p.depth < camera.back + 8 && Math.abs(p.x - ground.x) < r + 28
     c.globalAlpha = inLane || nearBall ? 0.12 : Math.min(1, Math.max(0, (p.y / height - 0.234) * 32))
-    c.drawImage(p.tree.sprite, p.x - r, top, r * 2, p.tree.tall * r)
+    const sway = (wx * 0.012 + Math.sin(time * 1.8 + p.tree.x) * 0.006 * breeze)
+    c.save()
+    c.translate(p.x, p.y)
+    c.transform(1, 0, -sway, 1, 0, 0)
+    c.drawImage(p.tree.sprite, -r, top - p.y, r * 2, p.tree.tall * r)
+    c.restore()
   }
   c.globalAlpha = 1
   if (surface === 'Green' && !trail.length) {
@@ -359,7 +370,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
   for (const side of [-1, 1]) {
     const marker = project({ x: h.tee.x + side * 2.6, y: h.tee.y })
     if (!screen(marker)) continue
-    const mr = Math.min(9, Math.max(1.5, 0.22 * marker.scale))
+    const mr = Math.max(1.5, ballRadius * 0.8 * enlarge * marker.scale)
     oval(c, '#123a266b', marker.x + mr * 0.4, marker.y, mr * 1.2, mr * 0.4)
     oval(c, '#fffbe7', marker.x, marker.y - mr * 0.9, mr)
     oval(c, '#c9d6c4', marker.x + mr * 0.25, marker.y - mr * 0.65, mr * 0.55)
@@ -368,7 +379,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
   if (screen(cup)) {
     c.save()
     c.translate(cup.x, cup.y)
-    flag(c, cup.scale, time)
+    flag(c, cup.scale, time, Math.max(3, cupRadius * enlarge * cup.scale), wx)
     c.restore()
   }
   if (ghost?.length) {
@@ -383,74 +394,121 @@ export function draw(c: Context, view: View, width: number, height: number) {
     c.lineWidth = 2.6
     c.stroke()
     const f = project(ghost[Math.floor(time * 24) % ghost.length])
-    if (f.depth > 0) oval(c, '#ffffff', f.x, f.y, Math.min(8, Math.max(4, ballRadius * f.scale)))
+    if (f.depth > 0) oval(c, '#ffffff', f.x, f.y, Math.min(size, Math.max(3, ballRadius * enlarge * f.scale)))
     c.restore()
+  }
+  if (target && !aim && !trail.length) {
+    const p = project(target)
+    if (p.depth > 0) {
+      oval(c, '#ffdb4273', p.x, p.y, 11, 5)
+      c.strokeStyle = '#fff'
+      c.lineWidth = 2
+      c.stroke()
+    }
   }
   if (aim && club) {
     const length = range(club, surface) * aim.power
     const { x, y } = aim.direction
     const rise = Math.tan(clubs[club].loft * Math.PI / 180) * length
+    const land = landing(h, ball, club, aim.direction, aim.power)
+    const drift = { x: land.x - (ball.x + length * x), y: land.y - (ball.y + length * y) }
     let prev: Point = ground
     for (let i = 1; i < 360; i++) {
       const t = i / 360
-      const p = project({ x: ball.x + length * t * x, y: ball.y + length * t * y, z: rise * t * (1 - t) })
+      const p = project({ x: ball.x + length * t * x + drift.x * t * t, y: ball.y + length * t * y + drift.y * t * t, z: rise * t * (1 - t) })
       if (p.depth < 0 || distance(p, prev) < 12) continue
       oval(c, '#25522b88', p.x, p.y + 1.3, 3.2)
       oval(c, '#fffefa', p.x, p.y, 2.9)
       prev = p
     }
-    const target = project({ x: ball.x + length * x, y: ball.y + length * y })
-    oval(c, '#ffdb4273', target.x, target.y, 13, 6)
+    const mark = project(land)
+    const ground2 = lie(h, land)
+    oval(c, ground2 === 'Water' || ground2 === 'Out' ? '#ff4b2e99' : '#ffdb4273', mark.x, mark.y, 13, 6)
     c.strokeStyle = '#fff'
     c.lineWidth = 2
     c.stroke()
+    const label = `${ground2 === 'Out' ? 'OB' : ground2} · ${Math.round(distance(land))} m left`
+    c.font = "850 12px 'Nunito Variable', sans-serif"
+    const w = c.measureText(label).width + 16
+    const lx = Math.max(w / 2 + 6, Math.min(width - w / 2 - 6, mark.x))
+    const ly = Math.min(height - 20, mark.y + 24)
+    c.fillStyle = '#0f3e34e6'
+    c.beginPath()
+    c.roundRect(lx - w / 2, ly - 11, w, 22, 11)
+    c.fill()
+    c.fillStyle = '#fffbe7'
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.fillText(label, lx, ly + 1)
   }
   for (let i = 0; i < trail.length; i++) {
     const p = project(trail[i])
     if (p.depth > 0) oval(c, '#ffffff77', p.x, p.y, (i + 1) / trail.length * 5)
   }
-  // Size the ball and club in course metres, keeping them readable on small screens.
-  const stance = project(origin)
-  const size = Math.min(height * 0.017, width * 0.034, Math.max(7, ballRadius * stance.scale))
-  const radius = trail.length ? Math.min(size, Math.max(4, ballRadius * center.scale)) : size
+  const radius = trail.length ? Math.min(size, Math.max(3.5, ballRadius * enlarge * center.scale)) : Math.min(size * 1.3, ballRadius * enlarge * center.scale)
   const tee = surface === 'Tee' && !trail.length
   oval(c, '#123a266b', ground.x + radius * 0.45 + ball.z, ground.y, radius * 1.18, radius * 0.38)
   const ballY = center.y - radius * (tee ? 1.86 : 0.95)
-  const stanceY = stance.y - size * (lie(h, origin) === 'Tee' ? 1.86 : 0.95)
+  const clubSize = Math.min(size * 1.3, ballRadius * enlarge * stance.scale)
+  const stanceY = stance.y - clubSize * (lie(h, origin) === 'Tee' ? 1.86 : 0.95)
   const showClub = club && travel > -1.25 && stance.depth > 0
   // The club sits between camera and ball until it swings through.
-  if (showClub && travel < -0.12) drawClub(c, club, stance.x, stanceY, size, travel)
+  if (showClub && travel < -0.12) drawClub(c, club, stance.x, stanceY, clubSize, travel)
   drawBall(c, center.x, ballY, radius, tee)
-  if (showClub && travel >= -0.12) drawClub(c, club, stance.x, stanceY, size, travel)
-  const wx = Math.cos(camera.yaw) * h.wind.x + Math.sin(camera.yaw) * h.wind.y
-  const wy = -Math.sin(camera.yaw) * h.wind.x + Math.cos(camera.yaw) * h.wind.y
-  for (let i = 0; i < 23; i++) {
-    const x = (i * 238.4 + time * wx * 11 + width * 999) % width
-    const y = (i * 107.8 + time * wy * 11 + height * 999) % height
-    line(c, '#ffffcd57', 1.45, x, y, x + wx * 2, y + wy * 2)
+  if (showClub && travel >= -0.12) drawClub(c, club, stance.x, stanceY, clubSize, travel)
+  const streaks = Math.round(12 + breeze * 6)
+  for (let i = 0; i < streaks; i++) {
+    const speed = 18 + (i % 4) * 6
+    const x = (i * 238.4 + time * wx * speed + width * 9999) % width
+    const y = (i * 107.8 + time * wy * speed + height * 9999) % height
+    const len = 3 + (i % 3)
+    c.globalAlpha = 0.25 + 0.25 * Math.sin(time * 2 + i)
+    line(c, '#ffffe0', 1.5, x, y, x + wx * len, y + wy * len)
+  }
+  c.globalAlpha = 1
+  // A few leaves blow across the course in stronger wind.
+  if (breeze >= 3) for (let i = 0; i < Math.round(breeze * 1.5); i++) {
+    const x = (i * 151.3 + time * wx * 22 + width * 9999) % width
+    const y = height * 0.3 + (i * 83.1 + time * wy * 22 + height * 9999) % (height * 0.6)
+    oval(c, i % 2 ? '#c9d65a' : '#7fb444', x, y + Math.sin(time * 3 + i) * 6, 3.2, 1.6, time * 4 + i)
   }
 }
 
-export function minimap(c: Context, { h, ball, atlas, aim, club }: View) {
-  const { width, height } = c.canvas
+export function mapFrame(h: Hole, width: number, height: number) {
   const [l, t, r, b] = area(h)
   const z = Math.min(width / (r - l), height / (b - t))
+  return { z, x: width / 2 - (l + r) / 2 * z, y: height / 2 - (t + b) / 2 * z }
+}
+
+export function minimap(c: Context, { h, ball, atlas, aim, club, target }: View, large = false) {
+  const { width, height } = c.canvas
+  const { z, x: ox, y: oy } = mapFrame(h, width, height)
+  const k = large ? 1.6 : 1
   c.save()
   c.fillStyle = '#35834d'
   c.fillRect(0, 0, width, height)
-  c.translate(width / 2 - (l + r) / 2 * z, height / 2 - (t + b) / 2 * z)
+  c.translate(ox, oy)
   c.scale(z, z)
   c.drawImage(atlas.canvas, atlas.left, atlas.top, atlas.width, atlas.height)
-  for (const tree of h.map?.trees ?? []) oval(c, '#2f7a35', tree.x, tree.y, tree.r)
-  if (aim && club) {
-    const carry = range(club, lie(h, ball)) * aim.power
-    const x = ball.x + aim.direction.x * carry, y = ball.y + aim.direction.y * carry
-    line(c, '#fffefa', 3 / z, ball.x, ball.y, x, y)
-    oval(c, '#ffdb42', x, y, 10 / z)
+  for (const tree of treesOf(h)) oval(c, '#2f7a35', tree.x, tree.y, tree.r)
+  if (large && club) {
+    const reach = range(club, lie(h, ball))
+    c.strokeStyle = '#ffffffaa'
+    c.lineWidth = 2 / z
+    c.setLineDash([8 / z, 8 / z])
+    c.beginPath()
+    c.arc(ball.x, ball.y, reach, 0, tau)
+    c.stroke()
+    c.setLineDash([])
   }
-  oval(c, '#fff', 0, 0, 9 / z)
-  oval(c, '#ff4b2e', 0, 0, 6 / z)
-  oval(c, '#123a30', ball.x, ball.y, 10 / z)
-  oval(c, '#fff', ball.x, ball.y, 7 / z)
+  const mark = aim && club ? landing(h, ball, club, aim.direction, aim.power) : target
+  if (mark) {
+    line(c, '#fffefa', 3 * k / z, ball.x, ball.y, mark.x, mark.y)
+    oval(c, '#ffdb42', mark.x, mark.y, 10 * k / z)
+  }
+  oval(c, '#fff', 0, 0, 9 * k / z)
+  oval(c, '#ff4b2e', 0, 0, 6 * k / z)
+  oval(c, '#123a30', ball.x, ball.y, 10 * k / z)
+  oval(c, '#fff', ball.x, ball.y, 7 * k / z)
   c.restore()
 }
