@@ -228,3 +228,44 @@ test('mouse swing, daily clipboard and repeat-day persistence', async ({ page })
   }
   expect(daily.par).toBe(3)
 })
+
+test('keeps the HUD and club bar readable on phones', async ({ page }) => {
+  await page.getByText('Play 9 Holes').click()
+  for (const width of [360, 390, 412]) {
+    await page.setViewportSize({ width, height: 800 })
+    const sizes = await page.evaluate(() => {
+      const all = (s: string) => [...document.querySelectorAll<HTMLElement>(s)]
+      const font = (s: string) => Math.min(...all(s).map(e => parseFloat(getComputedStyle(e).fontSize)))
+      const box = (s: string) => all(s).map(e => e.getBoundingClientRect())
+      const hud = document.querySelector('.hud')!
+      return {
+        viewport: innerWidth,
+        hud: hud.getBoundingClientRect().width,
+        overflow: hud.scrollWidth - hud.clientWidth,
+        label: font('.hud small'),
+        value: font('.hud b'),
+        wind: font('.wind, .wind small'),
+        hint: font('.hint'),
+        club: font('.clubs button'),
+        distance: font('.clubs small'),
+        touch: Math.min(...box('header .circle, .side .circle, .wind').map(r => Math.min(r.width, r.height))),
+        clubHeight: Math.min(...box('.clubs button').map(r => r.height)),
+        clubWidths: new Set(box('.clubs button').map(r => Math.round(r.width))).size,
+        bar: box('.clubs')[0].width,
+      }
+    })
+    expect(sizes.viewport).toBe(width)
+    expect(sizes.hud).toBeGreaterThan(width - 24)
+    expect(sizes.bar).toBeGreaterThan(width - 24)
+    expect(sizes.overflow).toBeLessThanOrEqual(0)
+    expect(sizes.label).toBeGreaterThanOrEqual(11)
+    expect(sizes.value).toBeGreaterThanOrEqual(20)
+    expect(sizes.wind).toBeGreaterThanOrEqual(14)
+    expect(sizes.hint).toBeGreaterThanOrEqual(14)
+    expect(sizes.club).toBeGreaterThanOrEqual(16)
+    expect(sizes.distance).toBeGreaterThanOrEqual(13)
+    expect(sizes.touch).toBeGreaterThanOrEqual(44)
+    expect(sizes.clubHeight).toBeGreaterThanOrEqual(64)
+    expect(sizes.clubWidths).toBe(1)
+  }
+})
