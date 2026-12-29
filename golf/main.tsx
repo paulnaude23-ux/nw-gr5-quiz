@@ -13,6 +13,7 @@ import { bestOf, complete, readProgress, readRecords, replay, save, saveProgress
 import { landscape } from './landscape'
 import { Field } from './Field'
 import { unlock } from './sound'
+import { fitViewport } from './viewport'
 
 function Poster() {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -348,4 +349,5 @@ function App() {
   </main>
 }
 
+fitViewport()
 createRoot(document.getElementById('root')!).render(<App />)

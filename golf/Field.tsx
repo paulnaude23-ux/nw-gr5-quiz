@@ -6,6 +6,7 @@ import { address, chase } from './camera'
 import { skyline } from './lighting'
 import { fps, heading, maxPower, metres, scatter, swing, range, simulate, turn, type Chip, type Club, type Frame, type Shot, type Swing } from './physics'
 import { play, unlock } from './sound'
+import { uiScale } from './viewport'
 
 type Props = {
   hole: Hole
@@ -165,8 +166,12 @@ export function Field(props: Props) {
     const observer = new ResizeObserver(resize)
     observer.observe(field)
     window.addEventListener('blur', cancel)
+    // Keep a released swing from becoming a scroll fling that swallows the next tap.
+    const hold = (e: TouchEvent) => { if (e.cancelable) e.preventDefault() }
+    field.addEventListener('touchmove', hold, { passive: false })
     request = requestAnimationFrame(animate)
     return () => {
+      field.removeEventListener('touchmove', hold)
       cancelAnimationFrame(request)
       atlas.canvas.remove()
       patch.remove()
@@ -187,7 +192,7 @@ export function Field(props: Props) {
     if (!gesture || e.pointerId !== gesture.id || props.blocked || !props.club) return
     const { hole, start, club, chip, muted, onStrike, target } = props
     const max = Math.min(186, e.currentTarget.clientHeight * 0.21, e.currentTarget.clientWidth * 0.4)
-    const shotAim = swing(gesture.swing, e.clientX - gesture.x, e.clientY - gesture.y, max, club, start, hole, target)
+    const shotAim = swing(gesture.swing, (e.clientX - gesture.x) / uiScale, (e.clientY - gesture.y) / uiScale, max, club, start, hole, target)
     gesture.swing = shotAim
     if (!shotAim?.strike) return release ? cancel() : setAim(shotAim)
     cancel()
@@ -205,8 +210,8 @@ export function Field(props: Props) {
     const node = e.currentTarget
     const box = node.getBoundingClientRect()
     const frame = mapFrame(props.hole, node.width, node.height)
-    const px = (e.clientX - box.left - node.clientLeft) / node.clientWidth * node.width
-    const py = (e.clientY - box.top - node.clientTop) / node.clientHeight * node.height
+    const px = ((e.clientX - box.left) / uiScale - node.clientLeft) / node.clientWidth * node.width
+    const py = ((e.clientY - box.top) / uiScale - node.clientTop) / node.clientHeight * node.height
     const point = { x: (px - frame.x) / frame.z, y: (py - frame.y) / frame.z }
     if (distance(point, props.start) > 1) props.onTarget(point)
   }

@@ -269,3 +269,35 @@ test('keeps the HUD and club bar readable on phones', async ({ page }) => {
     expect(sizes.clubWidths).toBe(1)
   }
 })
+
+test('sizes the game for the phone when the browser uses a desktop-width viewport', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
+  const page = await context.newPage()
+  await page.route('/', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace(/<meta name="viewport"[^>]*>/, '') })
+  })
+  await page.goto('/')
+  expect(await page.evaluate(() => innerWidth)).toBeGreaterThan(900)
+  await page.getByText('Play 9 Holes').tap()
+  const sizes = await page.evaluate(() => {
+    const main = document.querySelector('main')!
+    const hud = document.querySelector<HTMLElement>('.hud')!
+    return { main: main.clientWidth, hud: hud.offsetWidth, shown: hud.getBoundingClientRect().width / innerWidth }
+  })
+  expect(Math.abs(sizes.main - 390)).toBeLessThanOrEqual(1)
+  expect(sizes.hud).toBeGreaterThan(366)
+  expect(sizes.shown).toBeGreaterThan(0.94)
+  await chooseClub(page, 'Wood')
+  const box = await fieldBox(page)
+  const cdp = await context.newCDPSession(page)
+  const x = box.width / 2, y = box.height * 0.45
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + box.width * 0.2 }] })
+  await expect(page.locator('.meter')).toContainText(/^[45]\d%/)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.getByLabel('Menu').tap()
+  const dialog = await page.locator('dialog').boundingBox()
+  expect(dialog!.width / box.width).toBeGreaterThan(0.85)
+  await context.close()
+})
