@@ -1,4 +1,4 @@
 node_modules/
-golf/dist/
+dist/
 test-results/
 playwright-report/

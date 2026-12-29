@@ -2,7 +2,7 @@
 
 From the repository root, use Node.js 22.18+ and run `npm ci`, then `npm run dev`.
 Vite serves the game at the server root. The existing quiz in `../index.html` is independent.
-`npm run build` type-checks the sources and writes a static, relative-path build to `golf/dist/`.
+`npm run build` type-checks the sources and writes a static, relative-path build to `dist/`.
 Use `npm run preview` to try that production build.
 
 Choose a club before each shot. The star marks the suggested club. Swipe **down** on the
