@@ -137,6 +137,7 @@ type View = {
   aim: Swing | null
   club: Club | null
   travel: number
+  origin: Point
   ghost: Frame[] | null
   trail: Frame[]
   time: number
@@ -169,7 +170,7 @@ function flag(c: Context, zoom: number, time: number) {
 
 export function draw(c: Context, view: View, width: number, height: number) {
   if (!width || !height) return
-  const { h, atlas, ball, camera, aim, club, travel, ghost, trail, time, shake } = view
+  const { h, atlas, ball, camera, aim, club, travel, origin, ghost, trail, time, shake } = view
   const { project, matrix } = projection(camera, width, height, shake * Math.sin(time * 170), shake * Math.cos(time * 201))
   const transform = `matrix3d(${matrix(atlas.left, atlas.top, atlas.density).join(',')})`
   if (atlas.canvas.style.transform !== transform) atlas.canvas.style.transform = transform
@@ -273,10 +274,13 @@ export function draw(c: Context, view: View, width: number, height: number) {
   const tee = surface === 'Tee' && !trail.length
   oval(c, '#123a266b', ground.x + radius * 0.45 + ball.z, ground.y, radius * 1.18, radius * 0.38)
   const ballY = center.y - radius * (tee ? 1.86 : 0.95)
+  const stance = project(origin)
+  const stanceY = stance.y - size * (lie(h, origin) === 'Tee' ? 1.86 : 0.95)
+  const showClub = club && travel > -1.25 && stance.depth > 0
+  // The club sits between camera and ball until it swings through.
+  if (showClub && travel < -0.12) drawClub(c, club, stance.x, stanceY, size, travel)
   drawBall(c, center.x, ballY, radius, tee)
-  if (club && travel > -1.25) {
-    drawClub(c, club, center.x, ballY, size, travel)
-  }
+  if (showClub && travel >= -0.12) drawClub(c, club, stance.x, stanceY, size, travel)
   const wx = Math.cos(camera.yaw) * h.wind.x + Math.sin(camera.yaw) * h.wind.y
   const wy = -Math.sin(camera.yaw) * h.wind.x + Math.cos(camera.yaw) * h.wind.y
   for (let i = 0; i < 23; i++) {

@@ -113,20 +113,20 @@ function Feedback({ text }: { text: string }) {
 
 function ClubIcon({ name }: { name: Club }) {
   return <svg viewBox="0 0 48 40" className="club-icon" aria-hidden="true">
-    <path d="M16 29L35 3" stroke="#142e37" strokeWidth="6" strokeLinecap="round" />
-    <path d="M16 29L35 3" stroke="#e3ecf2" strokeWidth="3" strokeLinecap="round" />
-    <path d="M29 11L35 3" stroke="#385367" strokeWidth="5" strokeLinecap="round" />
+    <path d="M28 28L40 3" stroke="#142e37" strokeWidth="6" strokeLinecap="round" />
+    <path d="M28 28L40 3" stroke="#e3ecf2" strokeWidth="3" strokeLinecap="round" />
+    <path d="M36 11L40 3" stroke="#385367" strokeWidth="5" strokeLinecap="round" />
     <g stroke="#112f36" strokeWidth="2" strokeLinejoin="round">
       {name === 'Wood' && <>
-        <path d="M18 23C1 18 1 37 12 37H24Q34 37 29 28Q26 23 18 23" fill="#28485a" />
-        <path d="M8 31Q19 30 28 28L28 34Q26 37 11 36Z" fill="#cedde0" />
+        <path d="M29 24C18 18 3 22 4 31Q5 38 16 37H26Q32 36 31 29Z" fill="#28485a" />
+        <path d="M7 31Q17 29 28 29L27 34Q18 36 9 35Z" fill="#cedde0" />
       </>}
-      {name === 'Iron' && <path d="M18 23L33 20Q39 20 36 29L33 36H13Q6 36 18 23Z" fill="#c7d8e1" />}
-      {name === 'Wedge' && <path d="M18 23Q23 17 32 16Q40 18 32 35L15 36Q9 35 18 23Z" fill="#e1eaf0" />}
-      {(name === 'Iron' || name === 'Wedge') && <path d="M20 27H31M18 31H30" strokeWidth="1.5" />}
+      {name === 'Iron' && <path d="M28 25L11 20Q4 19 5 27L7 36H28Q32 35 30 29Z" fill="#c7d8e1" />}
+      {name === 'Wedge' && <path d="M28 25Q20 17 11 15Q3 15 5 26L8 36H28Q32 35 30 29Z" fill="#e1eaf0" />}
+      {(name === 'Iron' || name === 'Wedge') && <path d="M10 27H24M11 31H25" strokeWidth="1.5" />}
       {name === 'Putter' && <>
-        <path d="M15 25H36L39 29V36H11V29Z" fill="#e5edf0" />
-        <path d="M12 31H38V36H12Z" fill="#e55b36" />
+        <path d="M8 26H30L33 30V36H5V30Z" fill="#e5edf0" />
+        <path d="M6 31H32V36H6Z" fill="#e55b36" />
       </>}
     </g>
   </svg>

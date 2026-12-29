@@ -72,7 +72,7 @@ export function Field(props: Props) {
         const elapsed = Math.max(0, now - startTime)
         travel = reduced ? -2 : now < startTime
           ? Math.sqrt(power) * Math.min(1, (startTime - now) / 90)
-          : -elapsed / 115
+          : -elapsed / 90
         const index = Math.min(shot.frames.length - 1, Math.floor(elapsed / 1000 * fps * 2))
         if (!reduced && drive && now >= startTime) shake = Math.max(0, 3.8 - elapsed / 48)
         for (const e of shot.events) {
@@ -95,7 +95,7 @@ export function Field(props: Props) {
         target.back = Math.max(target.back, ball.z * 2)
       }
       chase(camera, target, reduced || aim ? 1 : 1 - Math.exp(-dt * 8))
-      const view = { h, atlas, camera, ball, aim, club, travel, ghost: playing ? null : ghost, trail, time: now / 1000, shake }
+      const view = { h, atlas, camera, ball, aim, club, travel, origin: start, ghost: playing ? null : ghost, trail, time: now / 1000, shake }
       draw(c, view, width, height)
       minimap(mini, view)
       request = requestAnimationFrame(animate)

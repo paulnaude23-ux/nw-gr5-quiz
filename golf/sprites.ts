@@ -69,46 +69,169 @@ export function drawBall(c: Context, x: number, y: number, radius: number, tee: 
   c.restore()
 }
 
-// Head and shaft move together from address to backswing, through impact
-// and out of view. Positive travel pulls right; negative is follow-through.
-export function drawClub(c: Context, name: Club, x: number, y: number, size: number, travel: number) {
-  c.save()
-  c.translate(x + (0.95 + travel * 3.4) * size, y + (0.72 - travel * travel * 2.1) * size)
-  c.scale(size / 20, size / 20)
-  c.rotate(-0.42 - travel * 0.62)
-  const metal = gradient(c, 0, -14, 0, 34, ['#586879', '#f5fdff', '#91acbd', '#415064'])
-  const shaft = new Path2D('M18 -3L78 -92L86 -86L26 3Z')
-  c.fillStyle = gradient(c, 18, -4, 8, 8, ['#334151', '#e9faff', '#94a9be', '#354a60'])
-  c.fill(shaft)
-  c.strokeStyle = '#253e4b'
-  c.lineWidth = 1.4
-  c.stroke(shaft)
-  c.fillStyle = '#253c52'
-  c.fill(new Path2D('M62 -74L82 -102L92 -94L72 -66Z'))
-  c.fillStyle = '#1b3144'
-  c.fill(new Path2D('M78 -96L86 -108L96 -100L88 -88Z'))
-  const head = new Path2D({
-    Wood: 'M28 1C20 -22 -22 -22 -30 -6C-42 22 12 34 28 1',
-    Iron: 'M27 1L22 11L-16 17Q-28 17 -29 3L-29 -7Q-26 -14 -16 -12Z',
-    Wedge: 'M27 0L20 9L-16 18Q-32 14 -27 -10Q-23 -18 -12 -14Z',
-    Putter: 'M27 0L25 12L-30 12L-30 0L-24 -8L21 -8Z',
-  }[name])
-  c.fillStyle = name === 'Wood'
-    ? gradient(c, 0, -16, 0, 32, ['#7696b3', '#213749', '#0d1926'])
-    : metal
-  c.fill(head)
-  c.lineWidth = 2
-  c.stroke(head)
-  c.clip(head)
-  if (name === 'Iron' || name === 'Wedge') {
-    c.rotate(-0.13)
-    c.fillStyle = '#243f54bb'
-    for (let i = 0; i < 5; i++) c.fillRect(-22, -3 + i * 3.2, 32, 1.2)
+type V3 = [x: number, forward: number, up: number]
+type Face = { points: V3[]; color: [number, number, number]; shine?: number }
+
+const rgb = (hex: string): [number, number, number] =>
+  [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
+
+function solid(faces: Face[], rings: V3[][], color: string, shine = 0.3) {
+  const base = rgb(color)
+  for (let r = 0; r < rings.length - 1; r++) {
+    const a = rings[r], b = rings[r + 1]
+    for (let i = 0; i < a.length; i++) {
+      const j = (i + 1) % a.length
+      faces.push({ points: [a[i], a[j], b[j], b[i]], color: base, shine })
+    }
+  }
+  faces.push({ points: rings[0], color: base, shine }, { points: rings[rings.length - 1], color: base, shine })
+}
+
+function rod(faces: Face[], from: V3, to: V3, r0: number, r1: number, color: string, shine = 0.5) {
+  const d: V3 = [to[0] - from[0], to[1] - from[1], to[2] - from[2]]
+  const len = Math.hypot(...d)
+  const n: V3 = [d[0] / len, d[1] / len, d[2] / len]
+  const side: V3 = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]
+  const u = cross(n, side)
+  const ul = Math.hypot(...u)
+  const uu: V3 = [u[0] / ul, u[1] / ul, u[2] / ul]
+  const v = cross(n, uu)
+  const ring = (p: V3, r: number) => Array.from({ length: 8 }, (_, i): V3 => {
+    const a = i / 8 * Math.PI * 2, c = Math.cos(a) * r, s = Math.sin(a) * r
+    return [p[0] + uu[0] * c + v[0] * s, p[1] + uu[1] * c + v[1] * s, p[2] + uu[2] * c + v[2] * s]
+  })
+  solid(faces, [ring(from, r0), ring(to, r1)], color, shine)
+}
+
+function cross(a: V3, b: V3): V3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+const faceAt = -1.25
+const hands: V3 = [-3.8, -1.1, 7.6]
+
+function clubModel(name: Club): Face[] {
+  const faces: Face[] = []
+  let heel: V3
+  if (name === 'Wood') {
+    // Rounded driver head: flat face toward the target, crown bulging back.
+    const rings: V3[][] = []
+    for (let k = 0; k <= 9; k++) {
+      const t = k / 9
+      const back = t * 3.1
+      const w = 2.3 * Math.sqrt(Math.max(0.05, 1 - t * t * 0.95))
+      const h = 0.95 * (1 - t * 0.6)
+      rings.push(Array.from({ length: 18 }, (_, i): V3 => {
+        const a = i / 18 * Math.PI * 2
+        return [0.2 + Math.cos(a) * w, faceAt - back, 0.95 + Math.sin(a) * h]
+      }))
+    }
+    solid(faces, rings, '#2f4c66', 0.6)
+    faces.push({ points: rings[0].map(([x, f, u]): V3 => [x, f + 0.02, u]), color: rgb('#c9d6de'), shine: 0.6 })
+    faces.push({ points: [[0.08, faceAt - 0.1, 1.93], [0.32, faceAt - 0.1, 1.93], [0.3, faceAt - 1.4, 1.75], [0.1, faceAt - 1.4, 1.75]], color: rgb('#ffffff'), shine: 0 })
+    heel = [-1.95, faceAt - 0.35, 1.35]
+  } else if (name === 'Putter') {
+    const box = (x0: number, x1: number, f0: number, f1: number, u0: number, u1: number, color: string) => {
+      const ring = (u: number): V3[] => [[x0, f0, u], [x1, f0, u], [x1, f1, u], [x0, f1, u]]
+      solid(faces, [ring(u0), ring(u1)], color, 0.4)
+    }
+    box(-2.2, 2.4, faceAt - 1.2, faceAt, 0.05, 1.05, '#cfd9e0')
+    box(-1.4, 1.6, faceAt - 2.4, faceAt - 1.15, 0.05, 0.65, '#9fb0bc')
+    box(-2.1, 2.3, faceAt - 1.23, faceAt - 1.18, 0.28, 0.8, '#e55b36')
+    faces.push({ points: [[-0.12, faceAt - 0.05, 1.07], [0.12, faceAt - 0.05, 1.07], [0.12, faceAt - 1.15, 1.07], [-0.12, faceAt - 1.15, 1.07]], color: rgb('#e55b36'), shine: 0 })
+    heel = [-1.85, faceAt - 0.45, 1.05]
   } else {
-    c.fillStyle = name === 'Wood' ? metal : '#d84734'
-    c.fillRect(-34, 4, 68, 8)
-    c.fillStyle = 'white'
-    c.fillRect(-7, -10, 3, 11)
+    const loft = name === 'Wedge' ? 1.25 : 0.65
+    const tall = name === 'Wedge' ? 2.15 : 1.85
+    // Blade sections from heel to toe; the face leans back with loft.
+    const lean = (u: number) => faceAt - loft * u / tall
+    const backAt = (u: number, top: number) => {
+      const k = Math.max(0, (u - 0.5) / (top - 0.5))
+      return (faceAt - 0.8) + (lean(top) - 0.22 - (faceAt - 0.8)) * k
+    }
+    const section = (x: number, top: number): V3[] => [
+      [x, faceAt, 0.05],
+      [x, lean(top), top],
+      [x, lean(top) - 0.22, top],
+      [x, faceAt - 0.8, 0.5],
+      [x, faceAt - 0.9, 0.05],
+    ]
+    const xs = [-1.9, 2.0, 2.3]
+    const tops = [0.58, 1, 0.84].map(t => t * tall)
+    solid(faces, xs.map((x, i) => section(x, tops[i])), '#c8d4dc', 0.55)
+    // Cavity on the back of the blade, facing the camera.
+    const at = (x: number, k: number): V3 => {
+      const top = tops[0] + (tops[1] - tops[0]) * (x - xs[0]) / (xs[1] - xs[0])
+      const u = 0.5 + (top - 0.5) * k
+      return [x, backAt(u, top) - 0.12, u]
+    }
+    faces.push({ points: [at(-1.4, 0.18), at(1.7, 0.18), at(1.7, 0.75), at(-1.4, 0.75)], color: rgb('#71848f'), shine: 0.2 })
+    heel = [-1.95, faceAt - 0.3, 1.0]
+  }
+  const hosel: V3 = [heel[0] - 0.35, heel[1] + 0.05, heel[2] + 1.1]
+  rod(faces, heel, hosel, 0.32, 0.2, '#b8c6d0')
+  const gripAt: V3 = [hands[0] + (hosel[0] - hands[0]) * 0.28, hands[1] + (hosel[1] - hands[1]) * 0.28, hands[2] + (hosel[2] - hands[2]) * 0.28]
+  rod(faces, hosel, gripAt, 0.15, 0.19, '#d5dee5', 0.7)
+  rod(faces, gripAt, hands, 0.28, 0.32, '#1f2c36', 0.15)
+  return faces
+}
+
+const models = new Map<Club, Face[]>()
+
+// A right-handed club seen from behind the ball: the face points at the
+// target and the shaft rises to the left. Positive travel is the backswing,
+// negative travel the follow-through.
+export function drawClub(c: Context, name: Club, x: number, y: number, size: number, travel: number) {
+  let model = models.get(name)
+  if (!model) models.set(name, model = clubModel(name))
+  const putt = name === 'Putter'
+  const angle = travel * (putt ? 0.3 : travel > 0 ? 0.55 : 0.6)
+  const cos = Math.cos(angle), sin = Math.sin(angle)
+  const pivot: V3 = [0, faceAt, 1]
+  const back = Math.max(0, travel), through = Math.max(0, -travel)
+  // Backswing pulls toward the camera and left; follow-through carries forward.
+  const shift: V3 = putt
+    ? [0, -back * 2.2 + through * 2.4, (back + through) * 0.5]
+    : [-back * 1.3 - through * 1.4, -back * 5.2 + through * 1.6, back * 1.2 + through * 3]
+  const swing = ([px, pf, pu]: V3): V3 => {
+    const df = pf - pivot[1], du = pu - pivot[2]
+    return [px + shift[0], pivot[1] + df * cos + du * sin + shift[1], pivot[2] - df * sin + du * cos + shift[2]]
+  }
+  const scale = size * 0.78
+  const screen = ([px, pf, pu]: V3) => [x + px * scale, y + size * 0.28 - ((pu - 1) * 0.9 + pf * 0.55) * scale]
+  const light: V3 = [-0.45, -0.55, 0.7]
+  const ll = Math.hypot(...light)
+  const drawn = model.map(face => {
+    const pts = face.points.map(swing)
+    const a: V3 = [pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]]
+    const b: V3 = [pts[2][0] - pts[0][0], pts[2][1] - pts[0][1], pts[2][2] - pts[0][2]]
+    const n = cross(a, b)
+    const nl = Math.hypot(...n) || 1
+    // Two-sided lighting so winding order does not matter.
+    const facing = (n[1] * -0.9 + n[2] * 0.55) / nl
+    const s = facing < 0 ? -1 : 1
+    const diffuse = Math.max(0, s * (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]) / (nl * ll))
+    const spec = Math.pow(diffuse, 8) * (face.shine ?? 0) * 120
+    const shade = face.color.map(v => Math.min(255, v * (0.5 + diffuse * 0.65) + spec))
+    const depth = pts.reduce((sum, p) => sum + p[1] - p[2] * 0.6, 0) / pts.length
+    return { pts: pts.map(screen), depth, fill: `rgb(${shade.map(Math.round).join(',')})` }
+  }).sort((p, q) => q.depth - p.depth)
+  c.save()
+  const [sx, sy] = screen(swing([0.3, faceAt - 1, 0]))
+  c.fillStyle = `rgba(18,58,38,${Math.max(0, 0.3 - Math.abs(travel) * 0.25)})`
+  c.beginPath()
+  c.ellipse(sx + size * 0.3, sy + size * 0.15, size * 1.9, size * 0.55, 0, 0, Math.PI * 2)
+  c.fill()
+  c.lineJoin = 'round'
+  c.lineWidth = 1
+  for (const f of drawn) {
+    c.beginPath()
+    for (const [px, py] of f.pts) c.lineTo(px, py)
+    c.closePath()
+    c.fillStyle = f.fill
+    c.strokeStyle = f.fill
+    c.fill()
+    c.stroke()
   }
   c.restore()
 }
