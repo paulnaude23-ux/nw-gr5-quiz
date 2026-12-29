@@ -9,9 +9,14 @@ Choose a club before each shot. The star marks the suggested club. Swipe **down*
 course to set power, slide left or right to aim, then swipe **up** in the same gesture to
 strike. Lift before the upswing to cancel. Dots show nominal carry or flat-green putting
 range; allow for wind in flight, bounce and roll after landing, and the animated downhill
-arrows on the green. The camera sits behind the ball and faces the cup.
+arrows on the green. The camera sits behind the ball and faces the cup, or the fairway ahead on long holes.
 
-Nine-hole and daily records live in this browser under `pocket-links.v1`. Ghost mode
+The course is State Mines Country Club, split into a front nine and a back nine. Its
+fairways, greens, bunkers, water, tees and trees come from the Tagshot hole editor and are
+stored in `state-mines.ts`. To refresh them, run
+`node scripts/import-tagshot.mjs <path-to-hole-editor>`.
+
+Nine-hole and daily records live in this browser under `pocket-links.v2`. Ghost mode
 replays the corresponding shot of your best completed round, falling back to the best
 finish on an individual hole. The Daily Hole seed changes at midnight UTC. A replay
 on the same date doesn't extend the streak. Sharing copies a plain-text scorecard;

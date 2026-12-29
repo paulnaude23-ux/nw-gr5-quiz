@@ -1,3 +1,5 @@
+import { course } from './state-mines.ts'
+
 export type Point = { x: number; y: number }
 export type Lie = 'Tee' | 'Fairway' | 'Rough' | 'Sand' | 'Green' | 'Water' | 'Out'
 export type Oval = [x: number, y: number, rx: number, ry: number, rotation: number]
@@ -12,6 +14,31 @@ export type Hole = {
   water: Oval[]
   sand: Oval[]
   bounds: number
+  map?: CourseMap
+}
+
+export type Box = [left: number, top: number, right: number, bottom: number]
+export type Ring = { points: number[]; box: Box }
+export type Tree = { x: number; y: number; r: number; kind: string }
+export type CourseMap = {
+  number: number
+  green: Ring[]
+  fairway: Ring[]
+  sand: Ring[]
+  water: Ring[]
+  tees: Ring[]
+  trees: Tree[]
+  area: Box
+  route: Point[]
+}
+export type MappedCourse = {
+  name: string
+  holes: {
+    hole: number; par: number; tee: number[]
+    green: number[][]; fairway: number[][]; bunker: number[][]; water: number[][]
+    tees: number[][]
+    trees: [number, number, number, string][]
+  }[]
 }
 
 export const pin = { x: 0, y: 0 }
@@ -50,35 +77,8 @@ function hole(name: string, length: number, teeX: number, speed: number, wind: n
   }
 }
 
-export const holes = [
-  hole('Pine Hollow', 128, -6, 2, -25, 30,
-    [[-7, 37, 15], [4, 77, 22]], [[34, 48, 23, 32, 0.45]],
-    [[-16, 10, 6, 10, -0.5], [16, -7, 5, 8, -0.6], [-19, 68, 6, 12, 0.2]]),
-  hole('Crescent Bay', 241, 12, 4, 165, 132,
-    [[-12, 46, 19], [-39, 114, 23], [-17, 166, 20]], [[16, 110, 34, 61, 0.08]],
-    [[14, 12, 9, 5, -0.65], [-49, 82, 6, 14, 0.4], [-16, -8, 5, 9, -0.6]]),
-  hole('Skipstone', 91, 14, 3, 70, -76,
-    [[0, 27, 18], [12, 61, 14]], [[-14, 41, 49, 13, 0.2]],
-    [[17, 7, 5, 10, 0.65], [-17, 8, 6, 7, 0.3]]),
-  hole('Highland Bend', 282, -22, 5, -114, 174,
-    [[27, 60, 17], [42, 114, 26], [7, 194, 18]], [[-23, 115, 39, 60, 0.4]],
-    [[-3, 16, 10, 4, -0.3], [56, 131, 8, 16, 0.4], [5, 167, 9, 15, -0.3]]),
-  hole('Sand Dollar', 156, 0, 3, 12, -30,
-    [[14, 54, 22], [-12, 100, 23]], [],
-    [[-19, 1, 6, 14, -0.4], [12, 14, 12, 6, -0.55], [-5, 54, 9, 19, 0.4], [8, 108, 8, 14, 0.4]]),
-  hole('Twin Lakes', 256, -15, 6, -45, 80,
-    [[-26, 65, 22], [9, 146, 24], [-10, 210, 18]], [[26, 57, 33, 46, -0.35], [-32, 162, 27, 44, 0.3]],
-    [[-14, 13, 7, 6, 0.6], [27, 135, 7, 16, 0.25]]),
-  hole('The Island', 118, -9, 4, 135, 218,
-    [[1, 34, 18], [-12, 79, 23]], [[0, 42, 62, 18, -0.12], [-36, 4, 16, 45, 0.18], [36, 0, 17, 48, -0.2]],
-    [[7, 16, 9, 4, -0.27]]),
-  hole('Switchback', 304, 17, 5, 56, -155,
-    [[27, 68, 21], [-28, 159, 25], [-8, 232, 21]], [[37, 172, 44, 67, -0.22]],
-    [[-16, 10, 6, 12, -0.6], [18, -3, 6, 9, 0.4], [-4, 92, 9, 13, 0.75], [-39, 183, 8, 14, -0.25]]),
-  hole('Sunset Ridge', 185, 18, 4, -165, 61,
-    [[-15, 48, 20], [18, 118, 23]], [[36, 42, 32, 39, 0.32], [-31, 128, 24, 42, -0.3]],
-    [[-12, 14, 10, 5, 0.6], [14, -11, 6, 9, -0.75], [0, 107, 7, 14, -0.3]]),
-]
+export const practiceHole = hole('Practice', 128, -6, 2, -25, 30,
+  [[-7, 37, 15], [4, 77, 22]], [], [])
 
 export function dailyHole(day: string) {
   const rand = randomSource(Number(day.replaceAll('-', '')))
@@ -101,7 +101,81 @@ export function inside(p: Point, [x, y, rx, ry, angle]: Oval) {
     (((p.y - y) * c - (p.x - x) * s) / ry) ** 2 <= 1
 }
 
+export function ring(points: number[]): Ring {
+  const box: Box = [Infinity, Infinity, -Infinity, -Infinity]
+  for (let i = 0; i < points.length; i += 2) {
+    box[0] = Math.min(box[0], points[i]); box[2] = Math.max(box[2], points[i])
+    box[1] = Math.min(box[1], points[i + 1]); box[3] = Math.max(box[3], points[i + 1])
+  }
+  return { points, box }
+}
+
+export function within(p: Point, { points: r, box }: Ring) {
+  if (p.x < box[0] || p.x > box[2] || p.y < box[1] || p.y > box[3]) return false
+  let hit = false
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const xi = r[i], yi = r[i + 1], xj = r[j], yj = r[j + 1]
+    if ((yi > p.y) !== (yj > p.y) && p.x < (xj - xi) * (p.y - yi) / (yj - yi) + xi) hit = !hit
+  }
+  return hit
+}
+
+export const onGreen = (h: Hole, p: Point) => h.map ? h.map.green.some(r => within(p, r)) : inside(p, green)
+export const greenBox = (h: Hole): Box => h.map ? h.map.green[0].box : [-15, -12, 15, 13]
+export const area = (h: Hole): Box => h.map?.area ?? [-h.bounds, -36, h.bounds, h.tee.y + 30]
+
+// Sample the middle of the fairway so long shots can follow a dogleg.
+function fairwayRoute(fairway: Ring[], tee: Point) {
+  const route: Point[] = [pin]
+  for (let y = 20; y < tee.y - 20; y += 10) {
+    let sum = 0, count = 0
+    for (const r of fairway) {
+      if (y < r.box[1] || y > r.box[3]) continue
+      for (let x = r.box[0]; x <= r.box[2]; x += 1) if (within({ x, y }, r)) { sum += x; count++ }
+    }
+    if (count) route.push({ x: sum / count, y })
+  }
+  route.push(tee)
+  return route
+}
+
+export const courseName = course.name
+export const stateMines: Hole[] = course.holes.map(m => {
+  const tee = { x: m.tee[0], y: m.tee[1] }
+  const green = m.green.map(ring), fairway = m.fairway.map(ring), sand = m.bunker.map(ring)
+  const water = m.water.map(ring), tees = m.tees.map(ring)
+  const trees = m.trees.map(([x, y, r, kind]) => ({ x, y, r, kind }))
+  const boxes = [...green, ...fairway, ...sand, ...tees].map(r => r.box)
+  const box: Box = [
+    Math.min(-30, ...boxes.map(b => b[0])) - 32,
+    Math.min(-20, ...boxes.map(b => b[1])) - 24,
+    Math.max(30, ...boxes.map(b => b[2])) + 32,
+    Math.max(tee.y, ...boxes.map(b => b[3])) + 20,
+  ]
+  const rand = randomSource(m.hole * 7919)
+  rand()
+  return {
+    name: `State Mines ${m.hole}`, par: m.par, tee,
+    wind: polar(rand() * 360, 2 + Math.floor(rand() * 4)), slope: polar(rand() * 360, 0.31),
+    fairway: [], water: [], sand: [], bounds: Math.max(-box[0], box[2]),
+    map: { number: m.hole, green, fairway, sand, water, tees, trees, area: box, route: fairwayRoute(fairway, tee) },
+  }
+})
+export const holes = stateMines.slice(0, 9)
+export const backNine = stateMines.slice(9)
+
 export function lie(h: Hole, p: Point): Lie {
+  const m = h.map
+  if (m) {
+    const [l, t, r, b] = m.area
+    if (p.x < l || p.x > r || p.y < t || p.y > b) return 'Out'
+    if (m.sand.some(s => within(p, s))) return 'Sand'
+    if (m.tees.some(s => within(p, s))) return 'Tee'
+    if (m.green.some(s => within(p, s))) return 'Green'
+    if (m.fairway.some(s => within(p, s))) return 'Fairway'
+    if (m.water.some(s => within(p, s))) return 'Water'
+    return 'Rough'
+  }
   if (Math.abs(p.x) > h.bounds || p.y < -36 || p.y > h.tee.y + 30) return 'Out'
   if (inside(p, green)) return 'Green'
   if (h.water.some(o => inside(p, o))) return 'Water'

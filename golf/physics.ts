@@ -35,11 +35,28 @@ export function suggest(surface: Lie, metres: number): Club {
 
 // Heading is clockwise from the top of the yardage map. Every address
 // starts facing the cup, even when playing back from beyond the green.
-export const heading = (ball: Point) => Math.atan2(-ball.x, ball.y)
+export const heading = (ball: Point, h?: Hole) => {
+  const target = h ? aimPoint(h, ball) : { x: 0, y: 0 }
+  return Math.atan2(target.x - ball.x, ball.y - target.y)
+}
+
+// On mapped holes beyond driving range, line up with the fairway ahead.
+function aimPoint(h: Hole, ball: Point): Point {
+  const route = h.map?.route
+  const reach = clubs.Wood.range
+  if (!route || distance(ball) <= reach + 20) return { x: 0, y: 0 }
+  let best = { x: 0, y: 0 }, gap = Infinity
+  for (const p of route) {
+    if (p.y >= ball.y - 40) continue
+    const d = Math.abs(distance(p, ball) - reach * 0.95)
+    if (d < gap) { gap = d; best = p }
+  }
+  return best
+}
 
 export type Swing = { depth: number; power: number; direction: Point; strike: boolean }
 
-export function swing(previous: Swing | null, dx: number, dy: number, max: number, club: Club, ball: Point): Swing | null {
+export function swing(previous: Swing | null, dx: number, dy: number, max: number, club: Club, ball: Point, h?: Hole): Swing | null {
   // Freeze aim and power at the bottom of the backswing. A short reversal
   // absorbs touch jitter; lifting without a forward stroke cancels.
   if (previous && dy < previous.depth - 3) {
@@ -50,7 +67,7 @@ export function swing(previous: Swing | null, dx: number, dy: number, max: numbe
   if (depth < 10) return null
   const ratio = Math.min(1, (depth - 4) / max)
   const power = club === 'Putter' || club === 'Wedge' ? ratio ** 2 : ratio
-  const angle = heading(ball) + Math.max(-1.25, Math.min(1.25, dx / max * 0.7))
+  const angle = heading(ball, h) + Math.max(-1.25, Math.min(1.25, dx / max * 0.7))
   return { depth, power, direction: { x: Math.sin(angle), y: -Math.cos(angle) }, strike: false }
 }
 

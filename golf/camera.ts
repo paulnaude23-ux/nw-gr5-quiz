@@ -1,10 +1,10 @@
-import { distance, type Point } from './course.ts'
+import { distance, type Hole, type Point } from './course.ts'
 import { heading, type Frame } from './physics.ts'
 
 export type Camera = Point & { yaw: number; back: number; lift: number }
 
-export function address(ball: Point): Camera {
-  return { ...ball, yaw: heading(ball), back: Math.min(54, Math.max(3.5, distance(ball) * 0.39 + 4)), lift: 0 }
+export function address(ball: Point, h?: Hole): Camera {
+  return { ...ball, yaw: heading(ball, h), back: Math.min(16, Math.max(3.2, distance(ball) * 0.3 + 3)), lift: 0 }
 }
 
 export function chase(camera: Camera, target: Camera, amount: number) {
@@ -20,9 +20,10 @@ export function projection(camera: Camera, width: number, height: number, shakeX
   const sin = Math.sin(yaw), cos = Math.cos(yaw)
   const focal = Math.max(1, Math.min(height * 1.25, width * 1.12))
   const center = width / 2 + shakeX
-  const horizon = height * 0.17 + shakeY
-  const ground = height < 680 ? height * 0.61 : height * 0.665
-  const altitude = (ground - height * 0.17) * back / focal + lift
+  const skyline = height * 0.225
+  const horizon = skyline + shakeY
+  const ground = height < 680 ? height * 0.61 : height * 0.65
+  const altitude = (ground - skyline) * back / focal + lift
   function project(p: Point | Frame) {
     const dx = p.x - x, dy = p.y - y
     const depth = back + sin * dx - cos * dy

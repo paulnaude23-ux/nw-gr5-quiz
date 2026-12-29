@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { lie, type Hole, type Point } from './course'
-import { draw, makeCourse, minimap } from './paint'
+import { draw, makeCourse, makeDetail, minimap } from './paint'
 import { address, chase } from './camera'
 import { landscape } from './landscape'
 import { fps, metres, swing, range, simulate, type Club, type Frame, type Shot, type Swing } from './physics'
@@ -45,8 +45,12 @@ export function Field(props: Props) {
     const mini = map.current!.getContext('2d')!
     const atlas = makeCourse(h)
     ground.current!.append(atlas.canvas)
+    const patch = document.createElement('canvas')
+    let detail: ReturnType<typeof makeDetail> | null = null
+    let detailAt: Point | null = null
+    if (h.map) ground.current!.append(patch)
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const camera = address(h.tee)
+    const camera = address(h.tee, h)
     let width = 0, height = 0
     let last = performance.now(), request = 0
     function resize() {
@@ -87,15 +91,19 @@ export function Field(props: Props) {
           onFinish(shot)
         }
       }
-      const target = address(start)
+      const target = address(start, h)
       if (playing && club !== 'Putter') {
         target.x = ball.x
         target.y = ball.y
         target.lift = ball.z * 0.84
-        target.back = Math.max(target.back, ball.z * 2)
+        target.back = Math.max(target.back, 22 + ball.z * 1.6)
       }
       chase(camera, target, reduced || aim ? 1 : 1 - Math.exp(-dt * 8))
-      const view = { h, atlas, camera, ball, aim, club, travel, origin: start, ghost: playing ? null : ghost, trail, time: now / 1000, shake }
+      if (h.map && detailAt !== start) {
+        detail = makeDetail(h.map, start, patch)
+        detailAt = start
+      }
+      const view = { h, atlas, detail, camera, ball, aim, club, travel, origin: start, ghost: playing ? null : ghost, trail, time: now / 1000, shake }
       draw(c, view, width, height)
       minimap(mini, view)
       request = requestAnimationFrame(animate)
@@ -108,6 +116,7 @@ export function Field(props: Props) {
     return () => {
       cancelAnimationFrame(request)
       atlas.canvas.remove()
+      patch.remove()
       observer.disconnect()
       window.removeEventListener('blur', cancel)
     }
@@ -125,7 +134,7 @@ export function Field(props: Props) {
     if (!gesture || e.pointerId !== gesture.id || props.blocked || !props.club) return
     const { hole, start, club, muted, onStrike } = props
     const max = Math.min(186, e.currentTarget.clientHeight * 0.21, e.currentTarget.clientWidth * 0.4)
-    const shotAim = swing(gesture.swing, e.clientX - gesture.x, e.clientY - gesture.y, max, club, start)
+    const shotAim = swing(gesture.swing, e.clientX - gesture.x, e.clientY - gesture.y, max, club, start, hole)
     gesture.swing = shotAim
     if (!shotAim?.strike) return release ? cancel() : setAim(shotAim)
     cancel()

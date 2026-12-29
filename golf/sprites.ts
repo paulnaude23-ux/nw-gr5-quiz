@@ -34,6 +34,43 @@ export function pineSprite(variant: number) {
   return canvas
 }
 
+// Broadleaf trees for the mapped course. The base sits at the bottom centre.
+export function leafSprite(kind: string, variant: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 200
+  canvas.height = 200
+  const c = canvas.getContext('2d')!
+  const palettes = [
+    ['#8fc24a', '#4f9a3c', '#24693a', '#164d31'],
+    ['#6fb04a', '#3a8a45', '#1d5f3c', '#124630'],
+    ['#a8c552', '#6aa23a', '#3b7633', '#23552c'],
+  ]
+  const [light, mid, dark, deep] = palettes[variant % 3]
+  const bush = kind === 'bush'
+  const wide = kind === 'wide' || kind === 'clump'
+  if (!bush) {
+    c.fillStyle = gradient(c, 92, 0, 16, 0, ['#5d4330', '#9a7048', '#3a2e22'])
+    c.fillRect(93, 110, 14, 90)
+  }
+  const cy = bush ? 158 : wide ? 98 : 84
+  const rx = wide ? 92 : bush ? 88 : 78
+  const ry = bush ? 40 : wide ? 58 : 70
+  const blobs = [[0, 0, 1], [-0.45, 0.18, 0.62], [0.45, 0.2, 0.62], [-0.2, -0.4, 0.6], [0.25, -0.35, 0.58]]
+  for (const [bx, by, s] of blobs) {
+    const x = 100 + bx * rx, y = cy + by * ry
+    const fill = c.createRadialGradient(x - rx * s * 0.35, y - ry * s * 0.4, 2, x, y, rx * s)
+    fill.addColorStop(0, light)
+    fill.addColorStop(0.45, mid)
+    fill.addColorStop(0.85, dark)
+    fill.addColorStop(1, deep)
+    c.fillStyle = fill
+    c.beginPath()
+    c.ellipse(x, y, Math.min(rx * s, 98 - Math.abs(x - 100)), ry * s, 0, 0, Math.PI * 2)
+    c.fill()
+  }
+  return canvas
+}
+
 export function drawBall(c: Context, x: number, y: number, radius: number, tee: boolean) {
   c.save()
   c.translate(x, y)
@@ -108,7 +145,7 @@ function cross(a: V3, b: V3): V3 {
 }
 
 const faceAt = -1.25
-const hands: V3 = [-3.8, -1.1, 7.6]
+const hands: V3 = [-5.4, -1.3, 11]
 
 function clubModel(name: Club): Face[] {
   const faces: Face[] = []
@@ -170,7 +207,7 @@ function clubModel(name: Club): Face[] {
   }
   const hosel: V3 = [heel[0] - 0.35, heel[1] + 0.05, heel[2] + 1.1]
   rod(faces, heel, hosel, 0.32, 0.2, '#b8c6d0')
-  const gripAt: V3 = [hands[0] + (hosel[0] - hands[0]) * 0.28, hands[1] + (hosel[1] - hands[1]) * 0.28, hands[2] + (hosel[2] - hands[2]) * 0.28]
+  const gripAt: V3 = [hands[0] + (hosel[0] - hands[0]) * 0.24, hands[1] + (hosel[1] - hands[1]) * 0.24, hands[2] + (hosel[2] - hands[2]) * 0.24]
   rod(faces, hosel, gripAt, 0.15, 0.19, '#d5dee5', 0.7)
   rod(faces, gripAt, hands, 0.28, 0.32, '#1f2c36', 0.15)
   return faces

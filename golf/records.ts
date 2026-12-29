@@ -10,15 +10,23 @@ export type Records = {
   ghost: boolean
   holes: Record<string, Replay>
   round: Replay[]
+  backBest: number | null
+  backRound: Replay[]
 }
 
-const storageKey = 'pocket-links.v1'
-const empty: Records = { best: null, streak: 0, day: '', muted: false, ghost: false, holes: {}, round: [] }
+const storageKey = 'pocket-links.v2'
+const empty: Records = { best: null, streak: 0, day: '', muted: false, ghost: false, holes: {}, round: [], backBest: null, backRound: [] }
 
 export function readRecords(): Records {
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
     if (stored?.holes && Array.isArray(stored.round)) return { ...empty, ...stored }
+    // Keep settings and daily progress from the earlier course.
+    const old = JSON.parse(localStorage.getItem('pocket-links.v1') ?? 'null')
+    if (old?.holes) {
+      const { streak, day, muted, ghost } = old
+      return { ...empty, streak, day, muted, ghost, holes: old.holes[day] ? { [day]: old.holes[day] } : {} }
+    }
   } catch { /* Storage can be disabled in private browsing. */ }
   return empty
 }
@@ -35,9 +43,9 @@ export function streak(records: Records, day: string) {
 
 export const total = (scores: Replay[]) => scores.reduce((sum, s) => sum + s.strokes, 0)
 
-export function complete(records: Records, round: Replay[], day: string): Records {
+export function complete(records: Records, round: Replay[], day: string, back = false): Records {
   const result = round[round.length - 1]
-  const key = day || String(round.length)
+  const key = day || String(round.length + (back ? 9 : 0))
   const next = { ...records, holes: { ...records.holes } }
   if (!next.holes[key] || result.strokes < next.holes[key].strokes) next.holes[key] = result
   if (day && day !== records.day) {
@@ -45,9 +53,11 @@ export function complete(records: Records, round: Replay[], day: string): Record
     next.day = day
     delete next.holes[records.day]
   }
-  if (!day && round.length === 9 && (records.best === null || total(round) < records.best)) {
-    next.round = round
-    next.best = total(round)
+  const [best, saved] = back ? ['backBest', 'backRound'] as const : ['best', 'round'] as const
+  const previous = records[best]
+  if (!day && round.length === 9 && (previous === null || total(round) < previous)) {
+    next[saved] = round
+    next[best] = total(round)
   }
   return next
 }

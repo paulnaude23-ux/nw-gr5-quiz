@@ -26,7 +26,7 @@ function plan(hole: Hole, start: Point): Stroke {
   let best: Stroke & { score: number } | null = null
   for (const power of powers) {
     for (const aim of aims) {
-      const angle = heading(start) + aim
+      const angle = heading(start, hole) + aim
       const shot = simulate(hole, start, club, { x: Math.sin(angle), y: -Math.cos(angle) }, power)
       const score = shot.sunk ? -1 : shot.penalty ? 999 : distance(shot.end)
       if (!best || score < best.score) best = { club, power, aim, score }
@@ -129,9 +129,9 @@ test('plays all nine via touchscreen, records the score and restores ghost paths
     await expect(page.locator('.hud b').first()).toHaveText(`${i + 1}/9`)
     let start = hole.tee
     let strokes = 0
-    while (strokes < 8) {
+    while (strokes < 10) {
       const next = plan(hole, start)
-      const angle = heading(start) + next.aim
+      const angle = heading(start, hole) + next.aim
       const shot = simulate(hole, start, next.club, { x: Math.sin(angle), y: -Math.cos(angle) }, next.power)
       await touchSwing(page, next.club, next.power, next.aim)
       strokes += shot.penalty ? 2 : 1
@@ -151,7 +151,15 @@ test('plays all nine via touchscreen, records the score and restores ghost paths
   await page.getByText('Play 9 Holes').tap()
   await page.getByLabel('Ghost replay').tap()
   await expect(page.getByRole('status')).toContainText('Best round')
-  expect(await page.evaluate(() => JSON.parse(localStorage['pocket-links.v1']).round[7].paths.length)).toBeGreaterThan(0)
+  expect(await page.evaluate(() => JSON.parse(localStorage['pocket-links.v2']).round[7].paths.length)).toBeGreaterThan(0)
+})
+
+test('back nine starts on State Mines hole 10', async ({ page }) => {
+  await page.getByRole('button', { name: 'Back 9' }).tap()
+  await page.getByText('Play 9 Holes').tap()
+  await expect(page.locator('.hud b').first()).toHaveText('10/18')
+  await page.getByLabel('Scorecard').tap()
+  await expect(page.locator('tbody tr').first()).toContainText('10')
 })
 
 test('mouse swing, daily clipboard and repeat-day persistence', async ({ page }) => {

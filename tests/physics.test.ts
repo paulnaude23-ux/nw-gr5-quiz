@@ -1,24 +1,25 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { dailyHole, distance, holes, lie, pin, type Hole } from '../golf/course.ts'
+import { dailyHole, distance, lie, pin, practiceHole, stateMines, type Hole } from '../golf/course.ts'
 import { heading, range, simulate, suggest, swing } from '../golf/physics.ts'
 import { complete, readRecords, replay, scoreName, shareResult, streak } from '../golf/records.ts'
 
-const flat: Hole = { ...holes[0], wind: pin, slope: pin, water: [], sand: [], tee: { x: 0, y: 128 } }
+const flat: Hole = { ...practiceHole, wind: pin, slope: pin, water: [], sand: [], tee: { x: 0, y: 128 } }
 const up = { x: 0, y: -1 }
 const right = { x: 1, y: 0 }
 
-test('all nine tees and a year of repeatable UTC dailies have playable endpoints', () => {
+test('all State Mines tees and a year of repeatable UTC dailies have playable endpoints', () => {
   const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10))
   const daily = days.map(dailyHole)
   assert.deepEqual(dailyHole(days[24]), daily[24])
   assert.notDeepEqual(daily[0], daily[1])
-  assert.equal(new Set(holes.map(h => h.name)).size, 9)
-  for (const h of [...holes, ...daily]) {
+  assert.equal(new Set(stateMines.map(h => h.name)).size, 18)
+  assert.equal(stateMines.reduce((sum, h) => sum + h.par, 0), 72)
+  for (const h of [...stateMines, ...daily]) {
     assert.equal(lie(h, h.tee), 'Tee')
     assert.equal(lie(h, pin), 'Green')
     assert.ok(distance(h.slope) > 0 && distance(h.slope) < 1.65)
-    assert.ok([3, 4].includes(h.par))
+    assert.ok([3, 4, 5].includes(h.par))
   }
 })
 
@@ -126,4 +127,15 @@ test('best per-hole replay and best whole round are independent; streak advances
   assert.equal(next.streak, 2)
   assert.equal(streak(next, '2027-01-03'), 0)
   assert.equal(complete(next, [one], '2027-01-03').streak, 1)
+})
+
+test('mapped holes aim down the fairway and keep back nine records apart', () => {
+  const h = stateMines[14]
+  assert.ok(Math.abs(heading(h.tee, h)) > 0.1)
+  assert.equal(heading({ x: 0, y: 100 }, h), 0)
+  const one = replay([simulate(flat, { x: 0, y: 4 }, 'Putter', up, 0.14)])
+  const saved = complete(readRecords(), Array(9).fill(one), '', true)
+  assert.equal(saved.backBest, 9)
+  assert.equal(saved.best, null)
+  assert.equal(saved.holes['18'].strokes, 1)
 })

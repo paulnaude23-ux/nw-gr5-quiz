@@ -96,7 +96,7 @@ h1 span:nth-child(2) { color: var(--sun); font-size: 1.19em; margin-left: -.018e
   width: min(78vw, 350px, 45dvh);
   left: 50%;
   transform: translateX(-50%);
-  top: 62%;
+  bottom: max(3dvh, var(--bottom));
   display: grid;
   gap: min(1.85dvh, 19px);
 }
@@ -115,6 +115,20 @@ h1 span:nth-child(2) { color: var(--sun); font-size: 1.19em; margin-left: -.018e
 }
 .start .action { justify-content: space-between; padding: 0 7%; }
 .start svg { width: 1em; height: 1em; }
+.course {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 24px;
+  background: #09392ee6;
+  color: var(--cream);
+  font-size: clamp(12px, 1.8dvh, 16px);
+  white-space: nowrap;
+}
+.course span { flex: 1; text-align: center; padding: 0 6px; }
+.course button { padding: 6px 12px; border-radius: 18px; font-size: inherit; }
+.course button[aria-pressed='true'] { background: var(--sun); color: var(--pine); }
 .records {
   display: flex;
   justify-self: center;
@@ -212,7 +226,7 @@ th { font-weight: 960; }
 @keyframes fall { to { transform: translate(66px, 106dvh) rotate(720deg) rotateY(640deg); } }
 @media (max-aspect-ratio: 4/5) {
   h1 { top: 31%; font-size: min(27vw, 15dvh); }
-  .start { top: 67%; width: min(79vw, 350px); }
+  .start { width: min(79vw, 350px); }
   .start .action { min-height: 7.65dvh; }
   .utility { top: max(14px, var(--top)); right: 14px; }
   .records { margin-top: .8dvh; }
@@ -230,7 +244,7 @@ th { font-weight: 960; }
 }
 @media (max-height: 560px) and (orientation: landscape) {
   h1 { top: 24%; font-size: 17dvh; }
-  .start { top: 52%; width: 235px; gap: 10px; }
+  .start { width: 235px; gap: 8px; }
   .start .action { min-height: 10.5dvh; font-size: 5.2dvh; border-width: 2px; border-radius: 14px; }
   .records { padding: 6px 0; margin-top: 3px; }
   .side, .map { top: 10px; }
@@ -248,7 +262,6 @@ th { font-weight: 960; }
   .meter { bottom: 92px; right: 5px; left: auto; transform: none; width: 200px; font-size: 12px; }
 }
 @media (max-height: 670px) and (orientation: portrait) {
-  .start { top: 65%; }
   .start .action { border-radius: 16px; }
   .side, .map { top: 84px; }
   .side { gap: 7px; }
