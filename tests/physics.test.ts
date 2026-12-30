@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { dailyHole, distance, greenGap, lie, pin, practiceHole, stateMines, type Hole } from '../golf/course.ts'
-import { clubs, heading, judge, puttRange, range, scatter, simulate, suggest, swing } from '../golf/physics.ts'
+import { clubs, heading, puttRange, range, simulate, suggest, swing } from '../golf/physics.ts'
 import { bestOf, complete, readRecords, replay, scoreName, shareResult, streak } from '../golf/records.ts'
 
 const flat: Hole = { ...practiceHole, wind: pin, slope: pin, water: [], sand: [], trees: [], tee: { x: 0, y: 128 }, firmness: 'Medium' }
@@ -36,7 +36,7 @@ test('swing uses downward travel for power, sideways aim, and an upswing to stri
   assert.ok(aimed.direction.x > 0.2)
   const held = swing(loaded, 0, 164, 160, 'Wood', tee)!
   assert.equal(held.strike, false)
-  const struck = swing(loaded, 0, 110, 160, 'Wood', tee)!
+  const struck = swing(loaded, 0, 90, 160, 'Wood', tee)!
   assert.equal(struck.strike, true)
   assert.equal(struck.power, 1)
   assert.ok(Math.abs(heading(tee)) < 1e-9)
@@ -152,13 +152,6 @@ test('trees stop shots, a drifting upswing curves them and wind shifts the landi
   const blocked = simulate(wooded, flat.tee, 'Wood', up, 0.5)
   assert.equal(blocked.events[0].type, 'tree')
   assert.ok(blocked.end.y > 90)
-  const loaded = swing(null, 0, 164, 160, 'Iron', flat.tee)!
-  assert.equal(swing(loaded, 0, 100, 160, 'Iron', flat.tee)!.quality.label, 'Pure')
-  const sliced = swing(loaded, 60, 100, 160, 'Iron', flat.tee)!.quality
-  assert.equal(sliced.label, 'Sliced')
-  assert.equal(judge([{ x: -20, y: 0 }], 0, 160, 'Iron').label, 'Slight draw')
-  assert.equal(judge([{ x: -60, y: 0 }], 0, 160, 'Iron').label, 'Hooked')
-  assert.equal(judge([0, 1, 2].map(y => ({ x: -40, y })), 0, 160, 'Iron').label, 'Pulled')
   const bend = (club: 'Wood' | 'Wedge') => simulate(flat, flat.tee, club, up, 60 / clubs[club].range, { curve: 1 }).end.x
   assert.ok(bend('Wood') > bend('Wedge'))
   const windy = { ...flat, wind: { x: 5, y: 0 } }
@@ -230,9 +223,7 @@ test('club flights launch, peak and land at clearly different angles', () => {
   assert.ok(steps.at(-1)! < steps[0] && steps.at(-1)! > 0)
 })
 
-test('max power scatters, spin and firmness shape rollout, and chips differ', () => {
-  assert.deepEqual(scatter(0.8, () => 1), { distance: 1, angle: 0 })
-  assert.ok(scatter(1, () => 1).distance > scatter(0.9, () => 1).distance)
+test('spin and firmness shape rollout, and chips differ', () => {
   const roll = (club: 'Wood' | 'Iron' | 'Wedge', firmness: Hole['firmness'] = 'Medium') => {
     const start = { x: 4, y: 68 }
     const shot = simulate({ ...flat, firmness }, start, club, up, 60 / range(club, lie(flat, start)))

@@ -17,6 +17,7 @@ export type Hole = {
   firmness: Firmness
   trees?: Tree[]
   map?: CourseMap
+  markers?: number[]
 }
 
 export type Firmness = 'Soft' | 'Medium' | 'Firm'
@@ -114,6 +115,12 @@ export function treesOf(h: Hole): Tree[] {
 
 export const practiceHole = hole('Practice', 128, -6, 2, -25, 30,
   [[-7, 37, 15], [4, 77, 22]], [], [])
+
+// One tee and a wide, calm fairway with distance markers.
+export const rangeHole: Hole = {
+  ...hole('Range', 270, 0, 0, 0, 0, [[0, 40, 46], [0, 200, 46], [0, 236, 24]], [], []),
+  wind: { x: 0, y: 0 }, slope: { x: 0, y: 0 }, bounds: 90, firmness: 'Medium', markers: [50, 100, 150, 200],
+}
 
 export function dailyHole(day: string) {
   const rand = randomSource(Number(day.replaceAll('-', '')))

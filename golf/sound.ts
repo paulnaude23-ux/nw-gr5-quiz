@@ -9,7 +9,7 @@ export function unlock() {
   if (audio.state === 'suspended') void audio.resume().catch(() => {})
 }
 
-export function play(effect: Impact | 'strike' | 'putt' | 'squawk' | 'whoosh') {
+export function play(effect: Impact | 'strike' | 'click' | 'thud' | 'putt' | 'squawk' | 'whoosh') {
   if (!audio || audio.state !== 'running') return
   const ctx = audio
   const now = ctx.currentTime
@@ -48,6 +48,17 @@ export function play(effect: Impact | 'strike' | 'putt' | 'squawk' | 'whoosh') {
       noise(8500, 0.074, 0.52)
       tone(2150, 650, 0.115, 0.26)
       tone(390, 95, 0.17, 0.32)
+      break
+    case 'click':
+      noise(11000, 0.035, 0.6)
+      tone(3400, 1500, 0.06, 0.3)
+      tone(5200, 4800, 0.09, 0.08)
+      tone(520, 160, 0.08, 0.22)
+      break
+    case 'thud':
+      noise(650, 0.2, 0.7)
+      tone(170, 55, 0.22, 0.55)
+      tone(260, 110, 0.1, 0.2)
       break
     case 'putt': tone(870, 320, 0.09, 0.3); break
     case 'bounce': tone(185, 82, 0.09, 0.15); break
