@@ -600,12 +600,12 @@ export function draw(c: Context, view: View, width: number, height: number) {
   }
   const markers = h.markers ?? []
   for (let i = markers.length - 1; i >= 0; i--) {
-    // The far signs stay on the left, clear of the minimap while aiming.
-    const m = markers[i], side = i === 1 ? 1 : -1
-    const p = project({ x: h.tee.x + side * (i === 3 ? 14 : 9 + m * 0.13), y: h.tee.y - m })
+    const m = markers[i], side = i % 2 ? 1 : -1
+    const p = project({ x: h.tee.x + side * (i === 3 ? 24 : 9 + m * 0.13), y: h.tee.y - m })
     if (!screen(p)) continue
     const s = Math.max(0.75, Math.min(1.3, p.scale / 5))
-    const w = 46 * s, hh = 20 * s, post = 12 * s
+    // The farthest sign stands taller so it clears the one in front.
+    const w = 46 * s, hh = 20 * s, post = (i === 3 ? 30 : 12) * s
     oval(c, '#123a2644', p.x + 4, p.y, w * 0.4, 3 * s)
     line(c, '#fffbe7', 2.5 * s, p.x - w * 0.3, p.y, p.x - w * 0.3, p.y - post)
     line(c, '#fffbe7', 2.5 * s, p.x + w * 0.3, p.y, p.x + w * 0.3, p.y - post)

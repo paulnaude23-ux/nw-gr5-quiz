@@ -304,6 +304,9 @@ th { font-weight: 960; }
 :where(.wide-short) .course { font-size: 11px; padding: 2px; }
 :where(.wide-short) .start .action { min-height: calc(10.5 * var(--vh)); font-size: calc(5.2 * var(--vh)); border-width: 2px; border-radius: 14px; }
 :where(.wide-short) .records { padding: 6px 0; margin-top: 3px; }
+:where(.wide-short) .start:has(.resume) { width: min(92%, 480px); grid-template-columns: 1fr 1fr; gap: 8px; }
+:where(.wide-short) .start:has(.resume) .action { min-height: calc(11 * var(--vh)); padding: 0 5%; white-space: nowrap; }
+:where(.wide-short) .start:has(.resume) :is(.course, .records) { grid-column: 1 / -1; justify-self: center; width: 290px; }
 :where(.wide-short) .side, :where(.wide-short) .map { top: var(--top); }
 :where(.wide-short) .side { left: var(--left); }
 :where(.wide-short) .map { right: var(--right); }

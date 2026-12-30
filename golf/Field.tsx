@@ -309,7 +309,7 @@ export function Field(props: Props) {
       onContextMenu={e => e.preventDefault()} onPointerDown={begin}
       onPointerMove={e => update(e, false)} onPointerUp={e => update(e, true)}
       onPointerCancel={cancel} onLostPointerCapture={cancel} />
-    <button className={aim ? 'map aiming' : 'map'} aria-label="Open course map" disabled={props.blocked}
+    <button className={aim && !props.hole.markers ? 'map aiming' : 'map'} aria-label="Open course map" disabled={props.blocked}
       onClick={() => setOpen(true)}>
       <canvas width="288" height="448" ref={map} />
     </button>
