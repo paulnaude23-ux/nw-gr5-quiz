@@ -272,25 +272,63 @@ function clubModel(name: Club): Face[] {
 
 const models = new Map<Club, Face[]>()
 
+const mix = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+const unit = (v: V3): V3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
+const turn = (v: V3, axis: V3, angle: number): V3 => {
+  const k = unit(axis), c = Math.cos(angle), s = Math.sin(angle), d = k[0] * v[0] + k[1] * v[1] + k[2] * v[2]
+  const w = cross(k, v)
+  return [v[0] * c + w[0] * s + k[0] * d * (1 - c), v[1] * c + w[1] * s + k[1] * d * (1 - c), v[2] * c + w[2] * s + k[2] * d * (1 - c)]
+}
+const around = (p: V3, pivot: V3, axis: V3, angle: number): V3 => {
+  const q = turn([p[0] - pivot[0], p[1] - pivot[1], p[2] - pivot[2]], axis, angle)
+  return [q[0] + pivot[0], q[1] + pivot[1], q[2] + pivot[2]]
+}
+
+// One swing angle drives the club. 0 is address, positive is the backswing,
+// negative is the follow-through. From behind a right-handed golfer the club
+// goes back to the right, then through to the left.
+function swingAngle(name: Club, travel: number) {
+  const t = Math.max(-1.2, Math.min(1, travel))
+  if (name === 'Putter') return t >= 0 ? t * 1.48 : t * 1.62
+  if (t >= 0) return t * 1.55 + t * t * 0.5
+  return t * 2.55
+}
+function planeAxis(name: Club): V3 {
+  return name === 'Putter' ? unit([0.02, -0.16, -0.99]) : unit([-0.46, -0.76, -0.46])
+}
+function swingAngles(name: Club, travel: number, lag = 0) {
+  const angle = swingAngle(name, travel)
+  // Wrists set on the way back, stay loaded into the downswing, then release.
+  let hinge = 0
+  if (name !== 'Putter') {
+    const set = Math.min(1, Math.max(0, (travel - 0.08) / 0.7))
+    hinge = (lag > 0 ? Math.max(set, Math.min(1, lag)) : set) * 0.38
+    if (travel < 0) hinge = 0
+  }
+  const hip = name === 'Putter' ? angle * 0.07 : angle * 0.22
+  const shoulder = name === 'Putter' ? angle * 0.12 : angle * 0.36
+  const weight = name === 'Putter' ? travel * 0.18 : travel >= 0 ? travel * 0.7 : travel * 0.95
+  return { angle, hinge, hip, shoulder, weight, axis: planeAxis(name) }
+}
+
+const chest: V3 = [-6.2, -2.2, 14.2]
+const hipJoint: V3 = [-6.4, -2.35, 8.3]
+
+function swung(p: V3, name: Club, travel: number, lag = 0): V3 {
+  const { angle, hinge, shoulder, weight, axis } = swingAngles(name, travel, lag)
+  const hinged = around(p, hands, axis, hinge)
+  const lifted = around(hinged, chest, axis, angle)
+  const turned = around(lifted, [chest[0], chest[1], 0], [0, 0, 1], shoulder)
+  return [turned[0] + weight, turned[1], turned[2]]
+}
+
 // A right-handed club seen from behind the ball: the face points at the
 // target and the shaft rises to the left. Positive travel is the backswing,
 // negative travel the follow-through.
-export function drawClub(c: Context, name: Club, x: number, y: number, size: number, travel: number) {
+export function drawClub(c: Context, name: Club, x: number, y: number, size: number, travel: number, lag = 0) {
   let model = models.get(name)
   if (!model) models.set(name, model = clubModel(name))
-  const putt = name === 'Putter'
-  const angle = travel * (putt ? 0.3 : travel > 0 ? 0.55 : 0.6)
-  const cos = Math.cos(angle), sin = Math.sin(angle)
-  const pivot: V3 = [0, faceAt, 1]
-  const back = Math.max(0, travel), through = Math.max(0, -travel)
-  // Backswing pulls toward the camera and left; follow-through carries forward.
-  const shift: V3 = putt
-    ? [0, -back * 2.2 + through * 2.4, (back + through) * 0.5]
-    : [-back * 1.3 - through * 1.4, -back * 5.2 + through * 1.6, back * 1.2 + through * 3]
-  const swing = ([px, pf, pu]: V3): V3 => {
-    const df = pf - pivot[1], du = pu - pivot[2]
-    return [px + shift[0], pivot[1] + df * cos + du * sin + shift[1], pivot[2] - df * sin + du * cos + shift[2]]
-  }
+  const swing = (p: V3) => swung(p, name, travel, lag)
   const scale = size * 0.78
   const screen = ([px, pf, pu]: V3) => [x + px * scale, y + size * 0.28 - ((pu - 1) * 0.9 + pf * 0.55) * scale]
   const light: V3 = [-0.45, -0.55, 0.7]
@@ -316,6 +354,23 @@ export function drawClub(c: Context, name: Club, x: number, y: number, size: num
   c.beginPath()
   c.ellipse(sx + size * 0.3, sy + size * 0.15, size * 1.9, size * 0.55, 0, 0, Math.PI * 2)
   c.fill()
+  // Clubhead trail through the downswing and just past impact.
+  if ((lag > 0.05 || (travel < 0.05 && travel > -0.8)) && name !== 'Putter') {
+    const tip: V3 = [0.2, faceAt - 0.4, 1]
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    for (let i = 4; i >= 1; i--) {
+      const back = Math.min(1, travel + i * 0.16)
+      const from = screen(swung(tip, name, back, Math.max(0, lag - i * 0.12)))
+      const to = screen(swung(tip, name, Math.min(1, travel + (i - 1) * 0.16), Math.max(0, lag - (i - 1) * 0.12)))
+      c.strokeStyle = `rgba(244,251,255,${0.16 + (4 - i) * 0.12})`
+      c.lineWidth = Math.max(2, size * (0.1 + (4 - i) * 0.04))
+      c.beginPath()
+      c.moveTo(from[0], from[1])
+      c.lineTo(to[0], to[1])
+      c.stroke()
+    }
+  }
   c.lineJoin = 'round'
   c.lineWidth = 1
   for (const f of drawn) {
@@ -327,5 +382,77 @@ export function drawClub(c: Context, name: Club, x: number, y: number, size: num
     c.fill()
     c.stroke()
   }
+  c.restore()
+}
+
+// Stylised right-handed golfer from behind. Hips, shoulders and arms follow the swing.
+export function drawGolfer(c: Context, name: Club, x: number, y: number, size: number, travel: number, lag = 0) {
+  const scale = size * 0.78
+  const screen = ([px, pf, pu]: V3) => [x + px * scale, y + size * 0.28 - ((pu - 1) * 0.9 + pf * 0.55) * scale]
+  const grip = swung(hands, name, travel, lag)
+  const { hip, shoulder, weight } = swingAngles(name, travel, lag)
+  const shift = (p: V3): V3 => [p[0] + weight, p[1], p[2]]
+  const turnHip = (p: V3) => shift(around(p, [hipJoint[0], hipJoint[1], 0], [0, 0, 1], hip))
+  const turnShoulder = (p: V3) => shift(around(p, [chest[0], chest[1], 0], [0, 0, 1], shoulder))
+  const limb = (a: V3, b: V3, width: number, color: string) => {
+    const [x0, y0] = screen(a), [x1, y1] = screen(b)
+    c.strokeStyle = color
+    c.lineWidth = Math.max(1.5, width * scale)
+    c.lineCap = 'round'
+    c.beginPath()
+    c.moveTo(x0, y0)
+    c.lineTo(x1, y1)
+    c.stroke()
+  }
+  const blob = (p: V3, rx: number, ry: number, color: string) => {
+    const [sx, sy] = screen(p)
+    c.fillStyle = color
+    c.beginPath()
+    c.ellipse(sx, sy, Math.max(1, rx * scale), Math.max(1, ry * scale), 0, 0, Math.PI * 2)
+    c.fill()
+  }
+  const pelvis = turnHip(hipJoint)
+  const leadHip = turnHip([-7.7, -1.9, 8.1])
+  const trailHip = turnHip([-5.1, -2.7, 8.1])
+  const leadKnee: V3 = [mix(leadHip, turnHip([-8.4, -1.1, 0.4]), 0.52)[0] - 0.15, mix(leadHip, turnHip([-8.4, -1.1, 0.4]), 0.52)[1], 4.3]
+  const trailLift = travel < -0.35 ? Math.min(1.4, (-travel - 0.35) * 1.6) : 0
+  const trailFoot = turnHip([-4.5, -2.8, 0.35 + trailLift])
+  const leadFoot = turnHip([-8.4, -1.05, 0.3])
+  const trailKnee: V3 = [mix(trailHip, trailFoot, 0.5)[0] + 0.2, mix(trailHip, trailFoot, 0.5)[1], 4.1 + trailLift * 0.4]
+  const leadShoulder = turnShoulder([-8.35, -1.85, 16.3])
+  const trailShoulder = turnShoulder([-4.15, -2.65, 16.15])
+  const neck = turnShoulder([-6.25, -2.15, 17.3])
+  // The head stays down on the ball while the body turns.
+  const head = shift([-6.3, -2.05, 18.7])
+  const bend = Math.min(1, Math.abs(travel) + lag * 0.4)
+  const leadElbow = mix(leadShoulder, grip, 0.5)
+  const trailElbow = mix(mix(trailShoulder, grip, 0.42), turnShoulder([-3.6, -3.3, 12.2]), 0.28 + bend * 0.34)
+  c.save()
+  blob([-6.2 + weight * 0.4, -2.2, 0.12], 3.6, 1.15, '#123a2638')
+  limb(leadHip, leadKnee, 1.35, '#1b3c4c')
+  limb(leadKnee, leadFoot, 1.15, '#1b3c4c')
+  limb(trailHip, trailKnee, 1.35, '#173642')
+  limb(trailKnee, trailFoot, 1.15, '#173642')
+  blob(leadFoot, 0.95, 0.4, '#f7fafb')
+  blob(trailFoot, 0.95, 0.4, '#e7eef1')
+  limb(trailShoulder, trailElbow, 1.05, '#e7b892')
+  limb(trailElbow, grip, 0.9, '#e7b892')
+  const shirt = [leadShoulder, trailShoulder, trailHip, leadHip].map(screen)
+  c.fillStyle = '#f4f0e4'
+  c.beginPath()
+  c.moveTo(shirt[0][0], shirt[0][1])
+  c.lineTo(shirt[1][0], shirt[1][1])
+  c.lineTo(shirt[2][0], shirt[2][1])
+  c.lineTo(shirt[3][0], shirt[3][1])
+  c.closePath()
+  c.fill()
+  limb(leadShoulder, trailShoulder, 1.55, '#f7f4ea')
+  limb(pelvis, neck, 1.7, '#efe8d8')
+  limb(leadShoulder, leadElbow, 1.02, '#f0c7a4')
+  limb(leadElbow, grip, 0.88, '#f0c7a4')
+  blob(grip, 0.7, 0.55, '#f6d7bc')
+  blob(head, 1.42, 1.52, '#f0c7a4')
+  blob([head[0], head[1] - 0.12, head[2] + 0.9], 1.62, 0.58, '#123e34')
+  blob([head[0] + 0.85, head[1] + 0.15, head[2] + 0.72], 0.78, 0.3, '#ffdb42')
   c.restore()
 }
