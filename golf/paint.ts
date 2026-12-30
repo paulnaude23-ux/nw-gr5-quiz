@@ -600,8 +600,9 @@ export function draw(c: Context, view: View, width: number, height: number) {
   }
   const markers = h.markers ?? []
   for (let i = markers.length - 1; i >= 0; i--) {
-    const m = markers[i], side = i % 2 ? 1 : -1
-    const p = project({ x: h.tee.x + side * (9 + m * 0.13), y: h.tee.y - m })
+    // The far signs stay on the left, clear of the minimap while aiming.
+    const m = markers[i], side = i === 1 ? 1 : -1
+    const p = project({ x: h.tee.x + side * (i === 3 ? 14 : 9 + m * 0.13), y: h.tee.y - m })
     if (!screen(p)) continue
     const s = Math.max(0.75, Math.min(1.3, p.scale / 5))
     const w = 46 * s, hh = 20 * s, post = 12 * s

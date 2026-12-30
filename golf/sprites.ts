@@ -295,7 +295,7 @@ function swung(p: V3, name: Club, travel: number, lag = 0, short = false): V3 {
   if (name === 'Putter') {
     // A short pendulum stroke straight back and through.
     const top: V3 = [hands[0], hands[1], hands[2] + 3]
-    return around(p, top, [-1, 0, 0], t * 0.3)
+    return around(p, top, [-1, 0, 0], t * 0.42)
   }
   const k = reach[name] * (short ? 0.62 : 1)
   const angle = (t >= 0 ? t * 1.9 : t * 1.95) * k

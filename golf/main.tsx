@@ -353,7 +353,7 @@ function App() {
     {dialog === 'help' && <Help close={() => setDialog(null)} />}
     {dialog === 'menu' && onRange && <Dialog label="Menu" close={() => setDialog(null)}>
       <h2>Range</h2>
-      <p>{practice.strikes.total} shots · {percent(practice.strikes)} pure</p>
+      <p>{practice.strikes.total} {practice.strikes.total === 1 ? 'shot' : 'shots'} · {percent(practice.strikes)} pure</p>
       <button className="action" onClick={() => setDialog(null)}>Resume</button>
       <button className="action secondary" onClick={() => setDialog('help')}><CircleHelp /> How to play</button>
       {saved && <button className="action secondary" onClick={() => resume(saved)}><Flag /> Back to round</button>}

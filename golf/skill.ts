@@ -40,11 +40,16 @@ export const gesture = (max: number, t: number): Gesture => {
   return { top: s, anchor: s, rest: s, up: [], max }
 }
 
-// Record one pointer sample. `depth` is the deepest point so far and `reversing`
-// says whether the swing has started back up.
+// Record one pointer sample. `reversing` says whether the swing has started back up.
 export function track(g: Gesture, x: number, y: number, t: number, reversing: boolean) {
   const s = { x, y, t }
   if (reversing) {
+    // A finger that crept up a few pixels and settled is still resting.
+    const prev = g.up.at(-1)
+    if (prev && t - prev.t > 120 && g.top.y - prev.y < 10) {
+      g.rest = prev
+      g.up = []
+    }
     g.up.push(s)
     return
   }
@@ -71,7 +76,9 @@ function onset(g: Gesture) {
 }
 
 export function held(g: Gesture, now: number) {
-  return Math.max(0, (g.up.length ? onset(g) : now) - g.top.t)
+  const prev = g.up.at(-1)
+  const settled = prev && now - prev.t > 120 && g.top.y - prev.y < 10
+  return Math.max(0, (prev && !settled ? onset(g) : now) - g.top.t)
 }
 
 // Upswipe speed and how uneven it was.
@@ -81,7 +88,8 @@ export function measure(g: Gesture) {
   if (!first) return { speed: null, jerk: 0, angle: 0 }
   const rise = Math.max(1, g.top.y - last.y)
   const side = last.x - g.rest.x
-  const angle = Math.atan2(side, rise) * 180 / Math.PI
+  // Very short strokes magnify touch noise, so measure them over a minimum length.
+  const angle = Math.atan2(side, Math.max(rise, g.max * 0.18)) * 180 / Math.PI
   // Sideways wobble around the straight line of the swipe.
   let wobble = 0
   for (const s of up) {
@@ -99,7 +107,7 @@ export function measure(g: Gesture) {
   let jerk = 0
   const slices: number[] = []
   let a = from
-  const width = Math.max(24, ms / 4)
+  const width = Math.max(32, ms / 4)
   for (const s of up) {
     if (s.t - a.t < width) continue
     slices.push((a.y - s.y) / (s.t - a.t))
@@ -128,7 +136,7 @@ export function assess(club: Club, power: number, r: Reading): Strike {
   const gain = 1 + 0.7 * danger
 
   const early = sweet.from - 30 * tight
-  const late = sweet.to + (putt ? 350 : 100) * tight
+  const late = sweet.to + (putt ? 350 : 150) * tight
   const rush = ramp(r.hold, early, 20)
   const slowTempo = ramp(r.hold, late, late + 900 * tight)
 

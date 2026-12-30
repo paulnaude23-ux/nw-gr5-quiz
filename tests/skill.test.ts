@@ -80,6 +80,12 @@ test('a recorded gesture yields hold, speed, smoothness and angle', () => {
   assert.equal(assess('Iron', 0.75, record(240, 160, 0, true)).contact, 'thin')
   assert.ok(assess('Iron', 0.75, record(240, 90, -20)).curve < 0)
   assert.ok(assess('Iron', 0.75, record(10, 90)).push < 0)
+  // A small creep followed by a rest still counts as the pause at the top.
+  const g = gesture(160, 0)
+  track(g, 0, 120, 200, false)
+  track(g, 0, 115, 220, true)
+  for (let i = 1; i <= 6; i++) track(g, 0, 115 - i * 10, 440 + i * 14, true)
+  assert.ok(read(g).hold > 200 && assess('Iron', 0.75, read(g)).pure)
 })
 
 test('pure strikes are tallied per round and the range has its markers', () => {
