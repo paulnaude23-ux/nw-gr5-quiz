@@ -1,7 +1,7 @@
 import { area, distance, green, greenBox, inside, lie, onGreen, randomSource, treesOf, within, type CourseMap, type Hole, type Oval, type Point, type Ring } from './course'
 import { ballRadius, cupRadius, heading, loftOf, metres, type Chip, type Frame, type Impact, type Swing, type Club, range } from './physics'
 import { projection, type Camera } from './camera'
-import { acaciaSprite, drawBall, drawClub, jacarandaSprite, leafSprite, pineSprite, rockSprite, shaded } from './sprites'
+import { acaciaSprite, drawBall, drawClub, drawGolfer, jacarandaSprite, leafSprite, pineSprite, rockSprite, shaded } from './sprites'
 import { lightOf, type Light } from './lighting'
 
 type Context = CanvasRenderingContext2D
@@ -308,6 +308,7 @@ type View = {
   club: Club | null
   chip: Chip | null
   travel: number
+  lag: number
   origin: Point
   target: Point | null
   ghost: Frame[] | null
@@ -394,7 +395,7 @@ function pill(c: Context, text: string, x: number, y: number, width: number, col
 
 export function draw(c: Context, view: View, width: number, height: number) {
   if (!width || !height) return
-  const { h, atlas, detail, ball, camera, aim, club, chip, travel, origin, target, ghost, trail, tracer, time, shake,
+  const { h, atlas, detail, ball, camera, aim, club, chip, travel, lag, origin, target, ghost, trail, tracer, time, shake,
     bursts, birds, label, read, drop, quality } = view
   const light = atlas.light
   const { project, matrix, horizon } = projection(camera, width, height, shake * Math.sin(time * 170), shake * Math.cos(time * 201))
@@ -660,13 +661,14 @@ export function draw(c: Context, view: View, width: number, height: number) {
     oval(c, '#123a2633', ground.x + dir * radius * 0.8 * light.shadow + ball.z, ground.y, radius * (1 + light.shadow * 0.6), radius * 0.4)
     oval(c, '#123a2655', ground.x + dir * radius * 0.4 + ball.z, ground.y, radius * 1.1, radius * 0.35)
   }
-  const clubSize = Math.min(size * 1.3, ballRadius * enlarge * stance.scale)
-  const stanceY = stance.y - clubSize * (lie(h, origin) === 'Tee' ? 1.45 : 0.95)
-  const showClub = club && travel > -1.25 && stance.depth > 0
-  // The club sits between camera and ball until it swings through.
-  if (showClub && travel < -0.12) drawClub(c, club, stance.x, stanceY, clubSize, travel)
+  const clubSize = Math.min(size * 1.85, ballRadius * enlarge * stance.scale * 1.35)
+  const stanceY = stance.y - clubSize * (lie(h, origin) === 'Tee' ? 1.15 : 0.75)
+  const showClub = club && travel > -1.35 && stance.depth > 0
+  const swingX = stance.x - clubSize * 0.72
+  if (showClub) drawGolfer(c, club, swingX, stanceY, clubSize, travel, lag)
+  if (showClub && travel < -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, lag)
   if (drop === null || drop < 1) drawBall(c, drop === null ? center.x : cup.x, ballY, radius, tee)
-  if (showClub && travel >= -0.12) drawClub(c, club, stance.x, stanceY, clubSize, travel)
+  if (showClub && travel >= -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, lag)
   if (label && label.age < 1) {
     c.globalAlpha = Math.min(1, (1 - label.age) * 3)
     const lx = stance.depth > 0 ? stance.x : width / 2

@@ -25,7 +25,10 @@ type Props = {
   onFinish: (shot: Shot) => void
 }
 
-type Playback = { shot: Shot; index: number; startTime: number; drive: boolean; power: number; label: string | null }
+type Playback = { shot: Shot; index: number; startTime: number; drive: boolean; power: number; label: string | null; struck: boolean; whooshed: boolean }
+
+const downswing = (club: Club) => club === 'Putter' ? 160 : club === 'Wedge' ? 180 : club === 'Wood' ? 250 : 210
+const follow = (club: Club) => club === 'Putter' ? 240 : 400
 
 export function Field(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -93,13 +96,36 @@ export function Field(props: Props) {
       let ball: Frame = { ...start, z: 0 }
       let trail: Frame[] = [], shake = 0
       let travel = aim ? Math.sqrt(aim.power) : 0
+      let lag = 0
       const playing = flight.current
       if (playing) {
         const { shot, startTime, drive, power } = playing
         const elapsed = Math.max(0, now - startTime)
-        travel = reduced ? -2 : now < startTime
-          ? Math.sqrt(power) * Math.min(1, (startTime - now) / 90)
-          : -elapsed / 90
+        const held = Math.sqrt(power)
+        const down = downswing(shot.club)
+        if (reduced) travel = -2
+        else if (now < startTime) {
+          const left = startTime - now
+          if (left >= down) travel = held
+          else {
+            const u = 1 - left / down
+            // Accelerate into the ball, and keep the wrists loaded until the release.
+            travel = held * (1 - u * u)
+            lag = u < 0.68 ? 1 : Math.max(0, 1 - (u - 0.68) / 0.32)
+            if (!playing.whooshed && shot.club !== 'Putter') {
+              playing.whooshed = true
+              if (!muted) play('whoosh')
+            }
+          }
+        } else {
+          const u = Math.min(1, elapsed / follow(shot.club))
+          travel = -1.2 * (1 - (1 - u) * (1 - u))
+          if (!playing.struck) {
+            playing.struck = true
+            if (!muted) play(shot.club === 'Putter' ? 'putt' : 'strike')
+            navigator.vibrate?.(drive ? 24 : 9)
+          }
+        }
         const index = Math.min(shot.frames.length - 1, Math.floor(elapsed / 1000 * fps * 2))
         if (!reduced && drive && now >= startTime) shake = Math.max(0, 3.8 - elapsed / 48)
         for (const e of shot.events) {
@@ -120,7 +146,7 @@ export function Field(props: Props) {
           }
         }
         if (now >= startTime && shot.club !== 'Putter' && elapsed < 1000) tracer = shot.frames.slice(0, index + 1)
-        if (playing.label) label = { text: playing.label, age: (now - startTime + 90) / 1000 }
+        if (playing.label && now >= startTime) label = { text: playing.label, age: (now - startTime) / 1000 }
         playing.index = index
         ball = shot.frames[index]
         onDistance(metres(ball))
@@ -133,7 +159,9 @@ export function Field(props: Props) {
         }
       }
       const target = address(start, h, chosen)
-      if (playing && club !== 'Putter') {
+      // Hold on the finish, then follow the ball the way a broadcast camera does.
+      const finishHold = playing ? follow(playing.shot.club) * 0.78 : 0
+      if (playing && club !== 'Putter' && now >= playing.startTime + finishHold) {
         target.x = ball.x
         target.y = ball.y
         target.lift = ball.z * 0.84
@@ -154,7 +182,7 @@ export function Field(props: Props) {
       ground.current!.style.clipPath = `inset(${horizon.toFixed(2)}% 0 0)`
       sky.current!.style.transform = `translateY(${(0.09 * camera.low * height).toFixed(1)}px)`
       const view = { h, atlas, detail, camera, ball, aim, club, chip, travel, origin: start, target: playing ? null : chosen,
-        ghost: playing ? null : ghost, trail, tracer, time, shake, bursts, birds, label,
+        ghost: playing ? null : ghost, trail, tracer, time, shake, bursts, birds, label, lag,
         read: read && time < read.until && !playing ? read.frames : null, drop, quality }
       draw(c, view, width, height)
       if (frame++ % 3 === 0 || aim) minimap(mini, view)
@@ -190,7 +218,7 @@ export function Field(props: Props) {
   function update(e: PointerEvent<HTMLCanvasElement>, release: boolean) {
     const gesture = drag.current
     if (!gesture || e.pointerId !== gesture.id || props.blocked || !props.club) return
-    const { hole, start, club, chip, muted, onStrike, target } = props
+    const { hole, start, club, chip, onStrike, target } = props
     const max = Math.min(186, e.currentTarget.clientHeight * 0.21, e.currentTarget.clientWidth * 0.4)
     const shotAim = swing(gesture.swing, (e.clientX - gesture.x) / uiScale, (e.clientY - gesture.y) / uiScale, max, club, start, hole, target)
     gesture.swing = shotAim
@@ -201,9 +229,13 @@ export function Field(props: Props) {
     const direction = turn(shotAim.direction, spread.angle + quality.push * 0.06)
     const shot = simulate(hole, start, club, direction, shotAim.power * spread.distance, { curve: quality.curve, chip })
     const drive = club === 'Wood' && shotAim.power >= 0.8
-    if (!muted) play(club === 'Putter' ? 'putt' : 'strike')
-    navigator.vibrate?.(drive ? 24 : 9)
-    flight.current = { shot, index: -1, startTime: performance.now() + 90 + (drive ? 62 : 0), drive, power: shotAim.power, label: club === 'Putter' ? null : quality.label }
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const pause = still ? 0 : 90 + (drive ? 40 : 0)
+    flight.current = { shot, index: -1, startTime: performance.now() + pause + (still ? 0 : downswing(club)), drive, power: shotAim.power, label: club === 'Putter' ? null : quality.label, struck: still, whooshed: still }
+    if (still) {
+      if (!props.muted) play(club === 'Putter' ? 'putt' : 'strike')
+      navigator.vibrate?.(drive ? 24 : 9)
+    }
     onStrike()
   }
   function pick(e: PointerEvent<HTMLCanvasElement>) {
