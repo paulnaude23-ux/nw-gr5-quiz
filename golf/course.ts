@@ -201,6 +201,36 @@ export const backNine = stateMines.slice(9)
 export type Round = 'front' | 'back' | 'full'
 export const rounds: Record<Round, Hole[]> = { front: holes, back: backNine, full: stateMines }
 
+function segmentGap(p: Point, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax, dy = by - ay
+  const len = dx * dx + dy * dy
+  const t = len ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / len)) : 0
+  return Math.hypot(p.x - (ax + dx * t), p.y - (ay + dy * t))
+}
+
+// Distance to the green edge. On the green this is 0.
+export function greenGap(h: Hole, p: Point) {
+  if (onGreen(h, p)) return 0
+  if (h.map) {
+    let gap = Infinity
+    for (const shape of h.map.green) {
+      const pts = shape.points
+      for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2)
+        gap = Math.min(gap, segmentGap(p, pts[j], pts[j + 1], pts[i], pts[i + 1]))
+    }
+    return gap
+  }
+  const [x, y, rx, ry, angle] = green
+  const c = Math.cos(angle), s = Math.sin(angle)
+  let gap = Infinity
+  for (let i = 0; i < 72; i++) {
+    const a = i / 72 * Math.PI * 2
+    const lx = Math.cos(a) * rx, ly = Math.sin(a) * ry
+    gap = Math.min(gap, Math.hypot(p.x - (x + lx * c - ly * s), p.y - (y + lx * s + ly * c)))
+  }
+  return gap
+}
+
 export function lie(h: Hole, p: Point): Lie {
   const m = h.map
   if (m) {

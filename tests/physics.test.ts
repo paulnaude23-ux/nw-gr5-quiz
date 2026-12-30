@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { dailyHole, distance, lie, pin, practiceHole, stateMines, type Hole } from '../golf/course.ts'
+import { dailyHole, distance, greenGap, lie, pin, practiceHole, stateMines, type Hole } from '../golf/course.ts'
 import { clubs, heading, judge, puttRange, range, scatter, simulate, suggest, swing } from '../golf/physics.ts'
 import { bestOf, complete, readRecords, replay, scoreName, shareResult, streak } from '../golf/records.ts'
 
@@ -40,10 +40,15 @@ test('swing uses downward travel for power, sideways aim, and an upswing to stri
   assert.equal(struck.strike, true)
   assert.equal(struck.power, 1)
   assert.ok(Math.abs(heading(tee)) < 1e-9)
-  assert.equal(suggest('Rough', 140), 'Wood')
-  assert.equal(suggest('Fairway', 130), 'Iron')
+  assert.equal(suggest('Rough', 140), 'Iron')
+  assert.equal(suggest('Fairway', 130), '9 Iron')
+  assert.equal(suggest('Fairway', 180), 'Iron')
   assert.equal(suggest('Sand', 180), 'Wedge')
   assert.equal(suggest('Green', 12), 'Putter')
+  const fringe = { x: 0, y: 18 }
+  assert.ok(greenGap(flat, fringe) <= 10)
+  assert.equal(suggest(lie(flat, fringe), distance(fringe), flat, fringe), 'Putter')
+  assert.equal(suggest('Rough', 36, flat, { x: 28, y: 28 }), 'Wedge')
   assert.ok(range('Wedge', 'Sand') > range('Iron', 'Sand'))
 })
 
@@ -161,8 +166,68 @@ test('trees stop shots, a drifting upswing curves them and wind shifts the landi
   const low = simulate(windy, flat.tee, 'Wood', up, 60 / clubs.Wood.range)
   assert.ok(high.frames[high.events[0].index].x > low.frames[low.events[0].index].x)
   assert.equal(suggest('Fairway', 100), '9 Iron')
+  assert.equal(suggest('Fairway', 8), 'Wedge')
   const one = replay([simulate(flat, { x: 0, y: 4 }, 'Putter', up, 4.4 / puttRange(4))])
   assert.equal(bestOf(complete(readRecords(), Array(18).fill(one), '', 'full'), 'full').score, 18)
+})
+
+test('club flights launch, peak and land at clearly different angles', () => {
+  const wide: Hole = { ...flat, fairway: [[0, 150, 220]], tee: { x: 0, y: 300 }, bounds: 140 }
+  const flight = (club: 'Wood' | 'Iron' | '9 Iron' | 'Wedge') => {
+    const shot = simulate(wide, wide.tee, club, up, 1)
+    const impact = shot.events[0].index
+    const land = shot.frames[impact]
+    const carry = distance(wide.tee, land)
+    let apex = 0, apexAt = 0
+    for (const frame of shot.frames.slice(0, impact + 1)) {
+      if (frame.z > apex) { apex = frame.z; apexAt = distance(wide.tee, frame) }
+    }
+    const before = shot.frames[impact - 2], at = shot.frames[impact - 1]
+    const launchFrame = shot.frames[1]
+    const launch = Math.atan2(launchFrame.z, distance(wide.tee, launchFrame)) * 180 / Math.PI
+    const descent = Math.atan2(before.z - at.z, distance(before, at)) * 180 / Math.PI
+    let bounce = 0
+    for (const frame of shot.frames.slice(impact)) bounce = Math.max(bounce, frame.z)
+    return { carry, apex, apexAt: apexAt / carry, launch, descent, bounce, roll: distance(land, shot.end) }
+  }
+  const wood = flight('Wood'), iron = flight('Iron'), nine = flight('9 Iron'), wedge = flight('Wedge')
+  assert.ok(wood.launch > 11 && wood.launch < 13)
+  assert.ok(iron.launch > 16 && iron.launch < 18)
+  assert.ok(Math.abs(nine.launch - 22) < 1)
+  assert.ok(wedge.launch > 28 && wedge.launch < 32)
+  assert.ok(wood.descent > wood.launch && iron.descent > iron.launch && wedge.descent > wedge.launch)
+  assert.ok(wood.descent < iron.descent && iron.descent < nine.descent && nine.descent < wedge.descent)
+  assert.ok(wood.apexAt > 0.5 && wedge.apex / wedge.carry > wood.apex / wood.carry + 0.05)
+  assert.ok(iron.apex > wood.apex + 2 && wedge.descent > wood.descent + 15)
+  assert.ok(wood.bounce > iron.bounce && iron.bounce > wedge.bounce)
+  assert.ok(wood.bounce < 0.8 && wedge.bounce < 0.35)
+  assert.ok(wood.roll > iron.roll && iron.roll > wedge.roll)
+  const head = simulate({ ...wide, wind: { x: 0, y: 6 } }, wide.tee, 'Wood', up, 1)
+  const tail = simulate({ ...wide, wind: { x: 0, y: -6 } }, wide.tee, 'Wood', up, 1)
+  const calmCarry = wood.carry
+  assert.ok(distance(wide.tee, head.frames[head.events[0].index]) < calmCarry - 8)
+  assert.ok(distance(wide.tee, tail.frames[tail.events[0].index]) > calmCarry + 8)
+  const landOn = (hole: Hole, start: { x: number, y: number }, club: 'Iron' | 'Wedge', power: number) => {
+    const shot = simulate(hole, start, club, up, power)
+    const impact = shot.events.find(e => e.type === 'bounce' || e.type === 'sand')!
+    let bounce = 0
+    for (const frame of shot.frames.slice(impact.index)) bounce = Math.max(bounce, frame.z)
+    return { bounce, lie: lie(hole, shot.frames[impact.index]), roll: distance(shot.frames[impact.index], shot.end) }
+  }
+  const start = { x: 0, y: 78 }
+  const fairway = landOn(wide, start, 'Iron', 36 / clubs.Iron.range)
+  const rough = landOn({ ...wide, fairway: [] }, start, 'Iron', 36 / clubs.Iron.range)
+  const sand = landOn({ ...wide, sand: [[0, 42, 20, 16, 0]] }, start, 'Iron', 36 / clubs.Iron.range)
+  const green = landOn(wide, { x: 0, y: 36 }, 'Wedge', 26 / clubs.Wedge.range)
+  assert.equal(fairway.lie, 'Fairway')
+  assert.equal(rough.lie, 'Rough')
+  assert.equal(sand.lie, 'Sand')
+  assert.equal(green.lie, 'Green')
+  assert.ok(fairway.bounce > green.bounce && green.bounce > rough.bounce && rough.bounce >= sand.bounce)
+  assert.ok(sand.roll < 0.4 && rough.roll < fairway.roll)
+  const steps = simulate(wide, wide.tee, 'Wood', up, 1).frames.slice(-10).map((frame, i, all) => i ? distance(all[i - 1], frame) : 0).slice(1)
+  assert.ok(steps.every((step, i) => i === 0 || step <= steps[i - 1] + 1e-6))
+  assert.ok(steps.at(-1)! < steps[0] && steps.at(-1)! > 0)
 })
 
 test('max power scatters, spin and firmness shape rollout, and chips differ', () => {

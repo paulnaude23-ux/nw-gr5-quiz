@@ -1,5 +1,5 @@
 import { area, distance, green, greenBox, inside, lie, onGreen, randomSource, treesOf, within, type CourseMap, type Hole, type Oval, type Point, type Ring } from './course'
-import { ballRadius, cupRadius, heading, loftOf, metres, type Chip, type Frame, type Impact, type Swing, type Club, range } from './physics'
+import { ballRadius, cupRadius, heading, metres, simulate, type Chip, type Frame, type Impact, type Swing, type Club, range } from './physics'
 import { projection, type Camera } from './camera'
 import { acaciaSprite, drawBall, drawClub, drawGolfer, jacarandaSprite, leafSprite, pineSprite, rockSprite, shaded } from './sprites'
 import { lightOf, type Light } from './lighting'
@@ -591,11 +591,13 @@ export function draw(c: Context, view: View, width: number, height: number) {
       pill(c, `${metres(ball)} m to hole`, cup.x + 80, cup.y + 4, width)
     } else {
       // Only the first 70% of a perfect, windless flight.
-      const rise = Math.tan(loftOf(club, chip) * Math.PI / 180) * length
+      const calm = simulate({ ...h, wind: { x: 0, y: 0 }, trees: [] }, ball, club, aim.direction, aim.power, { chip })
+      const land = calm.events.find(e => e.type === 'bounce' || e.type === 'sand' || e.type === 'water' || e.type === 'out')?.index ?? calm.frames.length - 1
+      const shown = Math.max(1, Math.floor(land * 0.7))
       let prev: Point = ground
-      for (let i = 1; i <= 252; i++) {
-        const t = i / 360
-        const p = project({ x: ball.x + length * t * x, y: ball.y + length * t * y, z: rise * t * (1 - t) })
+      for (let i = 1; i <= shown; i++) {
+        const frame = calm.frames[Math.min(i, calm.frames.length - 1)]
+        const p = project(frame)
         if (p.depth < 0 || distance(p, prev) < 12) continue
         oval(c, '#25522b88', p.x, p.y + 1.3, 3.2)
         oval(c, '#fffefa', p.x, p.y, 2.9)
@@ -658,8 +660,13 @@ export function draw(c: Context, view: View, width: number, height: number) {
     ballY = cup.y - radius * 0.6 - hop + drop * radius
     radius *= 1 - drop * 0.6
   } else {
-    oval(c, '#123a2633', ground.x + dir * radius * 0.8 * light.shadow + ball.z, ground.y, radius * (1 + light.shadow * 0.6), radius * 0.4)
-    oval(c, '#123a2655', ground.x + dir * radius * 0.4 + ball.z, ground.y, radius * 1.1, radius * 0.35)
+    const height = Math.max(0, ball.z)
+    const fade = Math.max(0.34, 1 / (1 + height * 0.05))
+    const shrink = Math.max(0.48, 1 / (1 + height * 0.03))
+    c.globalAlpha = fade
+    oval(c, '#123a2644', ground.x + dir * radius * 0.8 * light.shadow, ground.y, radius * (1 + light.shadow * 0.6) * shrink, radius * 0.4 * shrink)
+    oval(c, '#123a2666', ground.x + dir * radius * 0.4, ground.y, radius * 1.1 * shrink, radius * 0.35 * shrink)
+    c.globalAlpha = 1
   }
   const clubSize = Math.min(size * 1.85, ballRadius * enlarge * stance.scale * 1.35)
   const stanceY = stance.y - clubSize * (lie(h, origin) === 'Tee' ? 1.15 : 0.75)

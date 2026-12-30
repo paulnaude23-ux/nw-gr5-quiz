@@ -217,7 +217,7 @@ test('mouse swing, daily clipboard and repeat-day persistence', async ({ page })
   const daily = dailyHole('2026-12-28')
   for (let play = 0; play < 2; play++) {
     await page.getByText('Daily Hole').click()
-    await mouseSwing(page, 'Wood', 0.54, 0.044)
+    await mouseSwing(page, 'Wood', 0.552, 0.052)
     await expect(page.getByText('Hole-in-One!')).toBeVisible()
     await page.getByText('Share Result').click()
     await expect(page.getByText('Copied!')).toBeVisible()

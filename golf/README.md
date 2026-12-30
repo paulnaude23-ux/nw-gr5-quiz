@@ -15,7 +15,7 @@ pushes airborne shots more the higher and longer they fly. Tap the minimap to op
 map and choose an aim point. The camera sits behind the ball and faces the cup, or the
 fairway ahead on long holes.
 
-Each club has its own spin, and each green is soft, medium or firm. Within 40 m the Wedge
+Each club launches, peaks and lands at its own angle. Drag and backspin lift shape the flight, so the ball climbs, peaks and then drops more steeply than it rose. Headwind costs distance, tailwind adds it, and a crosswind pushes longer, higher shots farther sideways. After the ball stops, the club whose carry best matches the distance to the pin is selected. The putter is chosen only on the green, or within 10 m of it. Each green is soft, medium or firm. Within 40 m the Wedge
 can play a Pitch or a Bump & run. On the green the camera drops lower, the putter's power is
 sized to the putt, and Read briefly shows the break. Fast or off-centre putts lip out.
 

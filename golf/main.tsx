@@ -168,7 +168,7 @@ function App() {
   const { round: bestRound, score: bestScore } = bestOf(records, kind)
   const ball = shots.at(-1)?.end ?? h.tee
   const surface = lie(h, ball)
-  const recommended = suggest(surface, distance(ball))
+  const recommended = suggest(surface, distance(ball), h, ball)
   const chip = club === 'Wedge' && distance(ball) <= chipRange ? chipMode : null
   const strokes = shots.reduce((sum, s) => sum + (s.penalty ? 2 : 1), 0) + Number(moving)
   const best = (daily ? null : bestRound[number]) ?? records.holes[day || String(holeNumber)]
@@ -229,7 +229,7 @@ function App() {
       setDialog('finish')
       navigator.vibrate?.([12, 38, 12])
     } else {
-      setClub(null)
+      setClub(suggest(lie(h, shot.end), distance(shot.end), h, shot.end))
       if (shot.penalty) notify(shot.events.at(-1)?.type === 'water' ? 'Water • +1 stroke • Dropped at bank' : 'Out of bounds • +1 stroke • Replay')
       else if (lie(h, shot.end) === 'Sand') notify('Bunker • Use a wedge to lift out')
       else if (shot.events.some(e => e.type === 'tree')) notify('Hit a tree')
