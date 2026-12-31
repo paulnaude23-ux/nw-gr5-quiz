@@ -58,38 +58,57 @@ async function chooseClub(page: Page, club: Club) {
   await page.getByRole('button', { name: new RegExp(`^${club},`) }).tap()
 }
 
-async function touchSwing(page: Page, club: Club, power: number, aim: number, strike = true) {
-  await chooseClub(page, club)
+type Feel = { hold?: number; ms?: number; side?: number }
+let clock = Date.now() / 1000
+
+// Events carry their own timestamps so tempo and swipe speed repeat exactly.
+async function gesture(page: Page, kind: 'touch' | 'mouse', club: Club, power: number, aim: number, strike = true, feel: Feel = {}) {
+  const { hold = 250, ms = 80, side = 0 } = feel
+  const button = page.getByRole('button', { name: new RegExp(`^${club},`) })
+  if (kind === 'touch') await button.tap()
+  else await button.click()
   const box = await fieldBox(page)
   const { dx, depth } = swipeFor(club, power, aim, swipeMax(box))
-  const x = 164, y = 360
+  const x = kind === 'touch' ? 164 : box.x + box.width / 2, y = kind === 'touch' ? 360 : box.y + box.height * 0.42
   const cdp = await page.context().newCDPSession(page)
-  const send = (type: 'touchStart' | 'touchMove' | 'touchCancel' | 'touchEnd', px = x, py = y) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type, touchPoints: type === 'touchStart' || type === 'touchMove' ? [{ x: px, y: py }] : [],
+  clock += 10
+  if (kind === 'mouse') await page.evaluate(() => {
+    const w = window as unknown as { stamp: number }
+    for (const type of ['pointerdown', 'pointermove', 'pointerup'])
+      addEventListener(type, e => Object.defineProperty(e, 'timeStamp', { value: w.stamp }), true)
+  })
+  const send = async (type: 'down' | 'move' | 'up', px: number, py: number, after = 0) => {
+    clock += after / 1000
+    const timestamp = clock
+    if (kind === 'touch') return cdp.send('Input.dispatchTouchEvent', {
+      type: type === 'down' ? 'touchStart' : type === 'move' ? 'touchMove' : 'touchEnd',
+      touchPoints: type === 'up' ? [] : [{ x: px, y: py }], timestamp,
     })
-  await send('touchStart')
-  await send('touchMove', x + dx, y + depth)
+    // Chromium ignores supplied mouse timestamps, so the page stamps them.
+    await page.evaluate(t => { (window as unknown as { stamp: number }).stamp = t }, (timestamp % 100000) * 1000)
+    return cdp.send('Input.dispatchMouseEvent', {
+      type: type === 'down' ? 'mousePressed' : type === 'move' ? 'mouseMoved' : 'mouseReleased',
+      x: px, y: py, button: 'left', buttons: type === 'up' ? 0 : 1, clickCount: 1, timestamp,
+    })
+  }
+  await send('down', x, y)
+  await send('move', x + dx, y + depth, 100)
   await expect(page.locator('.meter')).toBeVisible()
   if (!strike) {
-    await send('touchEnd')
+    await send('up', x + dx, y + depth)
     return
   }
-  await send('touchMove', x + dx, y + depth - Math.max(48, depth * 0.5))
+  const rise = Math.max(48, depth * 0.6), steps = 5
+  for (let i = 1; i <= steps; i++) {
+    await send('move', x + dx + side * i / steps, y + depth - rise * i / steps, (i === 1 ? hold : 0) + ms / steps)
+  }
+  await send('up', x + dx + side, y + depth - rise, 10)
+  await cdp.detach()
 }
 
-async function mouseSwing(page: Page, club: Club, power: number, aim: number) {
-  await page.getByRole('button', { name: new RegExp(`^${club},`) }).click()
-  const box = await fieldBox(page)
-  const { dx, depth } = swipeFor(club, power, aim, swipeMax(box))
-  const x = box.x + box.width / 2, y = box.y + box.height * 0.42
-  await page.mouse.move(x, y)
-  await page.mouse.down()
-  await page.mouse.move(x + dx, y + depth, { steps: 10 })
-  await expect(page.locator('.meter')).toBeVisible()
-  await page.mouse.move(x + dx, y + depth - Math.max(48, depth * 0.5), { steps: 8 })
-  await page.mouse.up()
-}
+const touchSwing = (page: Page, club: Club, power: number, aim: number, strike = true, feel?: Feel) =>
+  gesture(page, 'touch', club, power, aim, strike, feel)
+const mouseSwing = (page: Page, club: Club, power: number, aim: number) => gesture(page, 'mouse', club, power, aim)
 
 async function waitForShot(page: Page) {
   await page.waitForFunction(() => document.querySelector('header button:disabled') === null
@@ -151,6 +170,7 @@ test('plays all nine via touchscreen, records the score and restores ghost paths
   }
   await expect(page.locator('tbody tr')).toHaveCount(9)
   await expect(page.locator('tfoot')).toContainText(String(total))
+  await expect(page.locator('.tally')).toContainText('Pure strikes: 100%')
   await page.reload()
   await expect(page.locator('.records')).toContainText(`Best: ${total}`)
   await page.getByText('Play 9 Holes').tap()
@@ -217,7 +237,7 @@ test('mouse swing, daily clipboard and repeat-day persistence', async ({ page })
   const daily = dailyHole('2026-12-28')
   for (let play = 0; play < 2; play++) {
     await page.getByText('Daily Hole').click()
-    await mouseSwing(page, 'Wood', 0.54, 0.044)
+    await mouseSwing(page, 'Wood', 0.552, 0.052)
     await expect(page.getByText('Hole-in-One!')).toBeVisible()
     await page.getByText('Share Result').click()
     await expect(page.getByText('Copied!')).toBeVisible()
@@ -300,4 +320,50 @@ test('sizes the game for the phone when the browser uses a desktop-width viewpor
   const dialog = await page.locator('dialog').boundingBox()
   expect(dialog!.width / box.width).toBeGreaterThan(0.85)
   await context.close()
+})
+
+test('range mode rates each swing and keeps a running pure percentage', async ({ page }) => {
+  await page.getByRole('button', { name: 'Range' }).tap()
+  const hud = page.locator('.hud b')
+  await expect(hud.first()).toHaveText('Range')
+  await touchSwing(page, 'Wedge', 0.6, 0)
+  await expect(page.locator('.strike b')).toHaveText('Pure')
+  await expect(page.locator('.strike svg')).toHaveAttribute('aria-label', /centre/)
+  await expect(page.locator('.strike')).toHaveCount(0, { timeout: 3000 })
+  await waitForShot(page)
+  await expect(hud.nth(1)).toHaveText('1')
+  await expect(hud.nth(2)).toHaveText('100%')
+  await expect(hud.nth(3)).toHaveText(/\d+ m/)
+  await expect(page.getByRole('button', { name: /^Wedge,/ })).toHaveAttribute('aria-pressed', 'true')
+  await touchSwing(page, 'Wedge', 0.6, 0, true, { ms: 1500 })
+  await expect(page.locator('.strike b')).toHaveText('Fat')
+  await waitForShot(page)
+  await expect(hud.nth(2)).toHaveText('50%')
+  await touchSwing(page, 'Iron', 0.6, 0, true, { side: 50 })
+  await expect(page.locator('.strike b')).toHaveText('Slice')
+  await expect(page.locator('.strike svg')).toHaveAttribute('aria-label', /toe/)
+  await waitForShot(page)
+  await page.getByLabel('Menu').tap()
+  await page.getByText('Reset range').tap()
+  await expect(hud.nth(1)).toHaveText('0')
+  await page.getByLabel('Menu').tap()
+  await page.getByText('Home').tap()
+  await expect(page.getByText('Play 9 Holes')).toBeVisible()
+})
+
+test('the scorecard tracks pure strikes and the range keeps a saved round', async ({ page }) => {
+  await page.getByText('Play 9 Holes').tap()
+  await touchSwing(page, 'Wood', 0.6, 0)
+  await waitForShot(page)
+  await page.getByLabel('Scorecard').tap()
+  await expect(page.locator('.tally')).toHaveText('Pure strikes: 100% (1 of 1)')
+  await page.getByLabel('Close').tap()
+  await page.getByLabel('Menu').tap()
+  await page.getByRole('button', { name: 'Range' }).tap()
+  await expect(page.locator('.hud b').first()).toHaveText('Range')
+  await page.getByLabel('Menu').tap()
+  await page.getByText('Back to round').tap()
+  await expect(page.locator('.hud b').nth(3)).toHaveText('1')
+  await page.getByLabel('Scorecard').tap()
+  await expect(page.locator('.tally')).toHaveText('Pure strikes: 100% (1 of 1)')
 })

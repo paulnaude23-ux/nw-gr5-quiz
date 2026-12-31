@@ -1,7 +1,8 @@
 import { distance, rounds, type Hole, type Round } from './course.ts'
 import type { Frame, Shot } from './physics.ts'
 
-type Replay = { strokes: number; paths: Frame[][] }
+type Replay = { strokes: number; paths: Frame[][]; strikes?: Tally }
+export type Tally = { pure: number; total: number }
 export type Records = {
   best: number | null
   streak: number
@@ -69,12 +70,23 @@ export function complete(records: Records, round: Replay[], day: string, kind: R
 
 export function replay(shots: Shot[]): Replay {
   // 10 Hz is sufficient for a small ghost; don't accumulate raw simulations.
+  const strikes = tally(shots)
   return {
     strokes: shots.length + shots.filter(s => s.penalty).length,
+    ...(strikes.total ? { strikes } : {}),
     paths: shots.map(s => s.frames.filter((_, i) => i % 6 === 0 || i === s.frames.length - 1)
       .map(({ x, y, z }) => ({ x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2) }))),
   }
 }
+
+// Shots saved before strike tracking carry no rating and are left out.
+export function tally(shots: Shot[], round: Replay[] = []): Tally {
+  const sum = { pure: 0, total: 0 }
+  for (const r of round) if (r.strikes) { sum.pure += r.strikes.pure; sum.total += r.strikes.total }
+  for (const s of shots) if (s.pure !== undefined) { sum.total++; if (s.pure) sum.pure++ }
+  return sum
+}
+export const percent = (t: Tally) => t.total ? `${Math.round(t.pure / t.total * 100)}%` : '–'
 
 export function scoreName(strokes: number, par: number) {
   if (strokes === 1) return 'Hole-in-One!'

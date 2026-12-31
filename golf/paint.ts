@@ -1,8 +1,9 @@
 import { area, distance, green, greenBox, inside, lie, onGreen, randomSource, treesOf, within, type CourseMap, type Hole, type Oval, type Point, type Ring } from './course'
-import { ballRadius, cupRadius, heading, loftOf, metres, type Chip, type Frame, type Impact, type Swing, type Club, range } from './physics'
+import { ballRadius, cupRadius, heading, metres, simulate, type Chip, type Frame, type Impact, type Swing, type Club, range } from './physics'
 import { projection, type Camera } from './camera'
 import { acaciaSprite, drawBall, drawClub, jacarandaSprite, leafSprite, pineSprite, rockSprite, shaded } from './sprites'
 import { lightOf, type Light } from './lighting'
+import { sweet } from './skill'
 
 type Context = CanvasRenderingContext2D
 const tau = Math.PI * 2
@@ -123,6 +124,19 @@ type Prop = { x: number; y: number; r: number; sprite: HTMLCanvasElement; dark: 
 function surface(c: Context, h: Hole, rand: () => number, width: number, height: number) {
   if (h.map) paintMap(c, h.map, rand)
   else paintDaily(c, h, rand, width, height)
+  for (const m of h.markers ?? []) {
+    const y = h.tee.y - m
+    line(c, '#fffbe7b0', 0.9, -44, y, 44, y)
+    c.save()
+    c.translate(0, y + 7)
+    c.scale(1, 2.2)
+    c.font = "400 9px 'Lilita One', sans-serif"
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.fillStyle = '#fffbe7c0'
+    c.fillText(String(m), 0, 0)
+    c.restore()
+  }
   teeBox(c, h)
 }
 
@@ -308,7 +322,8 @@ type View = {
   club: Club | null
   chip: Chip | null
   travel: number
-  lag: number
+  pose: { lag: number; alpha: number; blur: number; short: boolean }
+  tempo: number | null
   origin: Point
   target: Point | null
   ghost: Frame[] | null
@@ -318,7 +333,6 @@ type View = {
   shake: number
   bursts: Burst[]
   birds: Bird[]
-  label: { text: string; age: number } | null
   read: Frame[] | null
   drop: number | null
   quality: number
@@ -393,10 +407,53 @@ function pill(c: Context, text: string, x: number, y: number, width: number, col
   c.fillText(text, lx, y + 1)
 }
 
+// Tempo gauge: the needle sweeps with the pause at the top, and the green
+// zone at the top of the arc is the ideal moment to swipe up.
+function tempoArc(c: Context, x: number, y: number, r: number, ms: number, time: number) {
+  const span = 0.78 * Math.PI
+  const at = (t: number) => {
+    // Each third of the arc covers one phase, so the sweet zone sits on top.
+    const k = t < sweet.from ? t / sweet.from : t < sweet.to ? 1 + (t - sweet.from) / (sweet.to - sweet.from) : 2 + Math.min(1, (t - sweet.to) / 800)
+    return -Math.PI / 2 + (k / 3 - 0.5) * span
+  }
+  const arc = (from: number, to: number, color: string, w: number) => {
+    c.strokeStyle = color
+    c.lineWidth = w
+    c.beginPath(); c.arc(x, y, r, at(from), at(to)); c.stroke()
+  }
+  const inside = ms >= sweet.from && ms <= sweet.to
+  const pulse = 0.5 + 0.5 * Math.sin(time * (inside ? 22 : 9))
+  c.save()
+  c.lineCap = 'round'
+  arc(0, 9999, '#0f3e34d9', 11)
+  c.lineCap = 'butt'
+  arc(0, sweet.from, '#ffb347', 6)
+  arc(sweet.to, 9999, '#e8735a', 6)
+  arc(sweet.from, sweet.to, `rgba(120,255,150,${(inside ? 0.35 : 0.15) + pulse * 0.3})`, 10 + pulse * (inside ? 8 : 4))
+  arc(sweet.from, sweet.to, inside ? '#8dffa6' : '#3fdc72', 7)
+  const a = at(ms)
+  line(c, '#0f3e34', 4, x, y, x + Math.cos(a) * (r + 5), y + Math.sin(a) * (r + 5))
+  line(c, '#fffbe7', 2, x, y, x + Math.cos(a) * (r + 5), y + Math.sin(a) * (r + 5))
+  oval(c, '#fffbe7', x, y, 3.5)
+  c.font = "900 11px 'Nunito Variable', sans-serif"
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  c.lineJoin = 'round'
+  c.strokeStyle = '#0f3e34'
+  c.lineWidth = 3.5
+  const text = inside ? 'NOW' : ms > sweet.to ? 'LATE' : 'TEMPO'
+  c.strokeText(text, x, y + 13)
+  c.fillStyle = inside ? '#8dffa6' : '#fffbe7'
+  c.fillText(text, x, y + 13)
+  c.restore()
+}
+
+const markerColors = ['#e8553d', '#f2b51d', '#3aa860', '#2f6fd6']
+
 export function draw(c: Context, view: View, width: number, height: number) {
   if (!width || !height) return
-  const { h, atlas, detail, ball, camera, aim, club, chip, travel, lag, origin, target, ghost, trail, tracer, time, shake,
-    bursts, birds, label, read, drop, quality } = view
+  const { h, atlas, detail, ball, camera, aim, club, chip, travel, pose, tempo, origin, target, ghost, trail, tracer, time, shake,
+    bursts, birds, read, drop, quality } = view
   const light = atlas.light
   const { project, matrix, horizon } = projection(camera, width, height, shake * Math.sin(time * 170), shake * Math.cos(time * 201))
   for (const layer of detail ? [atlas, detail] : [atlas]) {
@@ -443,7 +500,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
   c.fillStyle = haze
   c.fillRect(0, cutoff, width, height * 0.2)
 
-  // Sort billboards by camera depth. Fade foliage between the golfer and
+  // Sort billboards by camera depth. Fade foliage between the ball and
   // the target so a ball in the rough is still playable.
   const visible: { p: ReturnType<typeof project>; prop: Prop }[] = []
   for (const prop of atlas.props) {
@@ -541,6 +598,27 @@ export function draw(c: Context, view: View, width: number, height: number) {
     c.fillStyle = '#8fb8ff'
     c.fillRect(marker.x - mr * 0.7, marker.y - mr * 1.6, mr * 0.5, mr * 1.3)
   }
+  const markers = h.markers ?? []
+  for (let i = markers.length - 1; i >= 0; i--) {
+    const m = markers[i], side = i % 2 ? 1 : -1
+    const p = project({ x: h.tee.x + side * (i === 3 ? 24 : 9 + m * 0.13), y: h.tee.y - m })
+    if (!screen(p)) continue
+    const s = Math.max(0.75, Math.min(1.3, p.scale / 5))
+    // The farthest sign stands taller so it clears the one in front.
+    const w = 46 * s, hh = 20 * s, post = (i === 3 ? 30 : 12) * s
+    oval(c, '#123a2644', p.x + 4, p.y, w * 0.4, 3 * s)
+    line(c, '#fffbe7', 2.5 * s, p.x - w * 0.3, p.y, p.x - w * 0.3, p.y - post)
+    line(c, '#fffbe7', 2.5 * s, p.x + w * 0.3, p.y, p.x + w * 0.3, p.y - post)
+    c.fillStyle = markerColors[i % 4]
+    c.strokeStyle = '#fffbe7'
+    c.lineWidth = 2
+    c.beginPath(); c.roundRect(p.x - w / 2, p.y - post - hh, w, hh, 5 * s); c.fill(); c.stroke()
+    c.font = `400 ${Math.round(14 * s)}px 'Lilita One', sans-serif`
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.fillStyle = '#fff'
+    c.fillText(`${m} m`, p.x, p.y - post - hh / 2 + 1)
+  }
   if (screen(cup)) {
     c.save()
     c.translate(cup.x, cup.y)
@@ -591,11 +669,13 @@ export function draw(c: Context, view: View, width: number, height: number) {
       pill(c, `${metres(ball)} m to hole`, cup.x + 80, cup.y + 4, width)
     } else {
       // Only the first 70% of a perfect, windless flight.
-      const rise = Math.tan(loftOf(club, chip) * Math.PI / 180) * length
+      const calm = simulate({ ...h, wind: { x: 0, y: 0 }, trees: [] }, ball, club, aim.direction, aim.power, { chip })
+      const land = calm.events.find(e => e.type === 'bounce' || e.type === 'sand' || e.type === 'water' || e.type === 'out')?.index ?? calm.frames.length - 1
+      const shown = Math.max(1, Math.floor(land * 0.7))
       let prev: Point = ground
-      for (let i = 1; i <= 252; i++) {
-        const t = i / 360
-        const p = project({ x: ball.x + length * t * x, y: ball.y + length * t * y, z: rise * t * (1 - t) })
+      for (let i = 1; i <= shown; i++) {
+        const frame = calm.frames[Math.min(i, calm.frames.length - 1)]
+        const p = project(frame)
         if (p.depth < 0 || distance(p, prev) < 12) continue
         oval(c, '#25522b88', p.x, p.y + 1.3, 3.2)
         oval(c, '#fffefa', p.x, p.y, 2.9)
@@ -658,23 +738,22 @@ export function draw(c: Context, view: View, width: number, height: number) {
     ballY = cup.y - radius * 0.6 - hop + drop * radius
     radius *= 1 - drop * 0.6
   } else {
-    oval(c, '#123a2633', ground.x + dir * radius * 0.8 * light.shadow + ball.z, ground.y, radius * (1 + light.shadow * 0.6), radius * 0.4)
-    oval(c, '#123a2655', ground.x + dir * radius * 0.4 + ball.z, ground.y, radius * 1.1, radius * 0.35)
+    const height = Math.max(0, ball.z)
+    const fade = Math.max(0.34, 1 / (1 + height * 0.05))
+    const shrink = Math.max(0.48, 1 / (1 + height * 0.03))
+    c.globalAlpha = fade
+    oval(c, '#123a2644', ground.x + dir * radius * 0.8 * light.shadow, ground.y, radius * (1 + light.shadow * 0.6) * shrink, radius * 0.4 * shrink)
+    oval(c, '#123a2666', ground.x + dir * radius * 0.4, ground.y, radius * 1.1 * shrink, radius * 0.35 * shrink)
+    c.globalAlpha = 1
   }
   const clubSize = Math.min(size * 1.85, ballRadius * enlarge * stance.scale * 1.35)
   const stanceY = stance.y - clubSize * (lie(h, origin) === 'Tee' ? 1.15 : 0.75)
-  const showClub = club && travel > -1.35 && stance.depth > 0
+  const showClub = club && pose.alpha > 0.01 && stance.depth > 0
   const swingX = stance.x - clubSize * 0.72
-  if (showClub && travel < -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, lag)
+  if (showClub && travel < -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, pose)
   if (drop === null || drop < 1) drawBall(c, drop === null ? center.x : cup.x, ballY, radius, tee)
-  if (showClub && travel >= -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, lag)
-  if (label && label.age < 1) {
-    c.globalAlpha = Math.min(1, (1 - label.age) * 3)
-    const lx = stance.depth > 0 ? stance.x : width / 2
-    const ly = Math.min(height * 0.6, stance.depth > 0 ? stance.y - 60 : height * 0.6)
-    pill(c, label.text, lx, ly - label.age * 16, width, label.text === 'Pure' ? '#ffdb42' : '#fffbe7')
-    c.globalAlpha = 1
-  }
+  if (showClub && travel >= -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, pose)
+  if (tempo !== null) tempoArc(c, Math.min(width - 44, stance.x + 92), stance.y + 6, 30, tempo, time)
 
   const streaks = Math.round((10 + breeze * 4) * quality)
   c.strokeStyle = '#ffffe0'
@@ -735,6 +814,13 @@ export function minimap(c: Context, { h, ball, atlas, aim, club, chip, target }:
     const a = heading(ball, h)
     const reach = club ? range(club, lie(h, ball), ball, chip) * 0.5 : 30
     line(c, '#ffffff88', 2 / z, ball.x, ball.y, ball.x + Math.sin(a) * reach, ball.y - Math.cos(a) * reach)
+  }
+  if (h.markers && large) {
+    c.font = `900 ${22 / z}px 'Nunito Variable', sans-serif`
+    c.textAlign = 'center'
+    c.textBaseline = 'bottom'
+    c.fillStyle = '#fff'
+    for (const m of h.markers) c.fillText(`${m} m`, 0, h.tee.y - m - 3 / z)
   }
   oval(c, '#fff', 0, 0, 9 * k / z)
   oval(c, '#ff4b2e', 0, 0, 6 * k / z)

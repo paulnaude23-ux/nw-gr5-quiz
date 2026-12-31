@@ -17,6 +17,7 @@ export type Hole = {
   firmness: Firmness
   trees?: Tree[]
   map?: CourseMap
+  markers?: number[]
 }
 
 export type Firmness = 'Soft' | 'Medium' | 'Firm'
@@ -115,6 +116,12 @@ export function treesOf(h: Hole): Tree[] {
 export const practiceHole = hole('Practice', 128, -6, 2, -25, 30,
   [[-7, 37, 15], [4, 77, 22]], [], [])
 
+// One tee and a wide, calm fairway with distance markers.
+export const rangeHole: Hole = {
+  ...hole('Range', 270, 0, 0, 0, 0, [[0, 40, 46], [0, 200, 46], [0, 236, 24]], [], []),
+  wind: { x: 0, y: 0 }, slope: { x: 0, y: 0 }, bounds: 90, firmness: 'Medium', markers: [50, 100, 150, 200],
+}
+
 export function dailyHole(day: string) {
   const rand = randomSource(Number(day.replaceAll('-', '')))
   // Skip the highly correlated first outputs for consecutive date seeds.
@@ -200,6 +207,36 @@ export const holes = stateMines.slice(0, 9)
 export const backNine = stateMines.slice(9)
 export type Round = 'front' | 'back' | 'full'
 export const rounds: Record<Round, Hole[]> = { front: holes, back: backNine, full: stateMines }
+
+function segmentGap(p: Point, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax, dy = by - ay
+  const len = dx * dx + dy * dy
+  const t = len ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / len)) : 0
+  return Math.hypot(p.x - (ax + dx * t), p.y - (ay + dy * t))
+}
+
+// Distance to the green edge. On the green this is 0.
+export function greenGap(h: Hole, p: Point) {
+  if (onGreen(h, p)) return 0
+  if (h.map) {
+    let gap = Infinity
+    for (const shape of h.map.green) {
+      const pts = shape.points
+      for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2)
+        gap = Math.min(gap, segmentGap(p, pts[j], pts[j + 1], pts[i], pts[i + 1]))
+    }
+    return gap
+  }
+  const [x, y, rx, ry, angle] = green
+  const c = Math.cos(angle), s = Math.sin(angle)
+  let gap = Infinity
+  for (let i = 0; i < 72; i++) {
+    const a = i / 72 * Math.PI * 2
+    const lx = Math.cos(a) * rx, ly = Math.sin(a) * ry
+    gap = Math.min(gap, Math.hypot(p.x - (x + lx * c - ly * s), p.y - (y + lx * s + ly * c)))
+  }
+  return gap
+}
 
 export function lie(h: Hole, p: Point): Lie {
   const m = h.map

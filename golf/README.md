@@ -7,15 +7,35 @@ Use `npm run preview` to try that production build.
 
 Choose a club before each shot. The star marks the suggested club. Swipe **down** on the
 course to set power, slide left or right to aim, then swipe **up** in the same gesture to
-strike. The club takes back as you pull down, pauses at the top, then swings
-through and holds the finish after the strike. A straight, centred upswing is pure; drifting left draws or hooks and drifting right
-fades or slices. Above 85% power the readout shows Max and the shot scatters slightly. Lift
-before the upswing to cancel. Dots show the first 70% of a perfect, windless flight. Wind
+strike. The club goes back as you pull down, then swings through and follows through
+after the strike. Lift before the upswing to cancel. Dots show the first 70% of a perfect, windless flight. Wind
 pushes airborne shots more the higher and longer they fly. Tap the minimap to open the course
 map and choose an aim point. The camera sits behind the ball and faces the cup, or the
 fairway ahead on long holes.
 
-Each club has its own spin, and each green is soft, medium or firm. Within 40 m the Wedge
+## Swing skill
+
+`skill.ts` rates every gesture:
+
+- **Tempo.** Pausing 0.15–0.35 s at the top is ideal, shown by the green zone on the tempo arc.
+  Adjusting power or aim restarts the pause. Rushing pulls and hooks the ball and costs a few
+  metres. Waiting too long costs power.
+- **Path.** A straight upswipe is neutral. Up-left draws or hooks and up-right fades or slices.
+  The curve grows with the angle and is largest with the Wood and smallest with the Wedge.
+  A putt only starts left or right of the line.
+- **Strike.** Each club has a target swipe speed. A slow swipe is fat and short. A jerky swipe
+  is thin, low and runs on.
+- **Power risk.** Above 90% power the readout shows Max, tolerances shrink and every error grows.
+
+After each shot a label and a dot on the clubface show the result. Pure strikes click and
+vibrate harder than poor ones, which thud. The scorecard shows the share of pure strikes in
+the round. **Range**, on the title screen and in the menu, has one tee, markers at 50, 100,
+150 and 200 m, unlimited shots and a running pure-strike percentage. It leaves a saved round
+untouched.
+
+## Ball flight
+
+Each club launches, peaks and lands at its own angle. Drag and backspin lift shape the flight, so the ball climbs, peaks and then drops more steeply than it rose. Headwind costs distance, tailwind adds it, and a crosswind pushes longer, higher shots farther sideways. After the ball stops, the club whose carry best matches the distance to the pin is selected. The putter is chosen only on the green, or within 10 m of it. Each green is soft, medium or firm. Within 40 m the Wedge
 can play a Pitch or a Bump & run. On the green the camera drops lower, the putter's power is
 sized to the putt, and Read briefly shows the break. Fast or off-centre putts lip out.
 
@@ -33,7 +53,7 @@ on browsers without clipboard access you can select the text manually.
 
 ## Checks
 
-- `npm test` exercises the fixed-step simulation, courses, scoring and saved records.
+- `npm test` exercises the fixed-step simulation, swing skill, courses, scoring and saved records.
 - `npx playwright install chromium` then `npx playwright test` runs the touchscreen
   and mouse checks, including all nine holes, at a 390 × 844 CSS pixel viewport.
   The tests start Vite or reuse a local server on port 5173.
