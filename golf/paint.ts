@@ -585,9 +585,9 @@ export function draw(c: Context, view: View, width: number, height: number) {
   for (const mark of marks) {
     const p = project(mark)
     if (!screen(p)) continue
-    const s = Math.max(3, p.scale * (mark.kind === 'crater' ? 0.55 : 1.1))
-    oval(c, mark.kind === 'crater' ? '#c9a15a88' : '#a67c4588', p.x, p.y, s, s * 0.45)
-    if (mark.kind === 'crater') oval(c, '#8d623066', p.x, p.y, s * 0.45, s * 0.22)
+    const s = Math.max(5, p.scale * (mark.kind === 'crater' ? 0.85 : 1.1))
+    oval(c, mark.kind === 'crater' ? '#b8884acc' : '#8d6230aa', p.x, p.y, s, s * 0.48)
+    if (mark.kind === 'crater') oval(c, '#6e4a22aa', p.x, p.y + 1, s * 0.5, s * 0.24)
   }
 
   // Atmospheric haze toward the green.
@@ -811,31 +811,20 @@ export function draw(c: Context, view: View, width: number, height: number) {
       }
       for (let i = 0; i < count; i++) {
         const a = i / count * tau
-        oval(c, '#dffbff', p.x + Math.cos(a) * s * age * 1.7, p.y - s * 3.2 * age * (1 - age) * (1 + (i % 3) * 0.35), 2.2)
+        oval(c, i % 2 ? '#ffffff' : '#d7f6ff', p.x + Math.cos(a) * s * age * 1.7, p.y - s * 3.2 * age * (1 - age) * (1 + (i % 3) * 0.35), 2.8)
       }
     } else {
-      const color = burst.type === 'sand' ? '#f0d59a' : '#cfe88a'
-      const spread = burst.type === 'sand' ? 2.4 : 1.2
+      const spread = burst.type === 'sand' ? 2.6 : 1.2
       for (let i = 0; i < count; i++) {
         const a = i / count * tau
-        oval(c, color, p.x + Math.cos(a) * s * age * spread, p.y - s * spread * 1.5 * age * (1 - age) - (i % 2) * 2, burst.type === 'sand' ? 2.2 : 2)
+        const color = burst.type === 'sand' ? (i % 2 ? '#fff6dc' : '#a87438') : '#cfe88a'
+        oval(c, color, p.x + Math.cos(a) * s * age * spread, p.y - s * spread * 1.5 * age * (1 - age) - (i % 2) * 2, burst.type === 'sand' ? 3.1 : 2)
       }
-      if (burst.type === 'sand') oval(c, '#e7c98a66', p.x, p.y, s * (0.4 + age * 0.8), s * (0.18 + age * 0.3))
+      if (burst.type === 'sand') oval(c, '#c4924a88', p.x, p.y, s * (0.5 + age * 0.9), s * (0.22 + age * 0.34))
       else oval(c, '#e9f5c844', p.x, p.y - s * 0.3, s * (0.6 + age), s * (0.3 + age * 0.4))
     }
     c.globalAlpha = 1
   }
-  if (spray > 0 && spray < 1) {
-    const p = project(origin)
-    const count = Math.max(5, Math.round(14 * quality))
-    c.globalAlpha = Math.max(0, 1 - spray)
-    for (let i = 0; i < count; i++) {
-      const a = -0.2 + i / count * 1.8
-      oval(c, i % 2 ? '#f6e2b4' : '#e2c48a', p.x + Math.cos(a) * 28 * spray + wx * 10 * spray, p.y - 16 - Math.sin(Math.min(1, spray * 1.4)) * 26 + spray * 10, 2.6)
-    }
-    c.globalAlpha = 1
-  }
-
   let radius = trail.length ? Math.min(size, Math.max(3.5, ballRadius * enlarge * center.scale)) : Math.min(size * 1.3, ballRadius * enlarge * center.scale)
   const tee = surface === 'Tee' && !trail.length
   const dir = light.sun.x < 0.5 ? 1 : -1
@@ -860,7 +849,33 @@ export function draw(c: Context, view: View, width: number, height: number) {
   const swingX = stance.x - clubSize * 0.72
   if (showClub && travel < -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, pose)
   if (drop === null || drop < 1) drawBall(c, drop === null ? center.x : cup.x, ballY, radius, tee)
+  for (const mark of marks) {
+    if (mark.kind !== 'crater') continue
+    const p = project(mark)
+    if (!screen(p)) continue
+    const s = Math.max(5, p.scale * 0.85)
+    c.strokeStyle = '#6e4a22'
+    c.lineWidth = 1.4
+    c.beginPath()
+    c.ellipse(p.x, p.y + radius * 0.7, s, s * 0.42, 0, 0, tau)
+    c.stroke()
+  }
   if (showClub && travel >= -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, pose)
+  if (spray > 0 && spray < 1) {
+    const p = project(origin)
+    const count = Math.max(8, Math.round(18 * quality))
+    const lead = Math.max(0, -travel) * 36
+    c.globalAlpha = Math.max(0.35, 1 - spray * 0.7)
+    for (let i = 0; i < count; i++) {
+      const a = -0.55 + i / count * 2.5
+      const rise = Math.sin(Math.min(1, spray * 1.35)) * (22 + (i % 5) * 6)
+      oval(c, i % 3 === 0 ? '#8d6230' : i % 3 === 1 ? '#fff8e4' : '#d7a85a',
+        p.x + 10 + lead * 0.55 + Math.cos(a) * 36 * spray + wx * 14 * spray,
+        p.y - 12 - rise + spray * spray * 22,
+        i % 2 ? 4.2 : 3.2)
+    }
+    c.globalAlpha = 1
+  }
   if (tempo !== null) tempoArc(c, Math.min(width - 44, stance.x + 92), stance.y + 6, 30, tempo, time)
 
   const streaks = Math.round((10 + breeze * 4) * quality)

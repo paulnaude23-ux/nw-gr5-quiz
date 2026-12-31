@@ -176,6 +176,10 @@ export function Field(props: Props) {
             playing.struck = true
             impact(shot.club, playing.strike, drive, muted)
             setCard({ club: shot.club, strike: playing.strike, key: now })
+            if (lie(h, start) === 'Sand') {
+              marksSoon.current = { x: start.x, y: start.y, kind: 'scuff' }
+              spraySoon.current = true
+            }
           }
         }
         shown = 0
@@ -247,7 +251,7 @@ export function Field(props: Props) {
       }
       bursts = bursts.filter(b => time - b.time < (b.type === 'water' ? 1.6 : 1))
       if (spraySoon.current) { spray = 0.01; spraySoon.current = false }
-      else if (spray > 0) spray = Math.min(1.01, spray + dt * 2.4)
+      else if (spray > 0) spray = Math.min(1.01, spray + dt * 1.55)
       if (marksSoon.current) { marks.push(marksSoon.current); marksSoon.current = null }
       const horizon = (0.235 + 0.09 * camera.low) * 100
       ground.current!.style.clipPath = `inset(${horizon.toFixed(2)}% 0 0)`
@@ -313,15 +317,16 @@ export function Field(props: Props) {
     const land = water ? shot.frames[Math.min(water.index, shot.frames.length - 1)] : null
     const prev = water ? shot.frames[Math.max(0, water.index - 4)] : null
     const skip = !!(land && prev && prev.z < 2.2 && Math.hypot(land.x - prev.x, land.y - prev.y) > 1.1 && land.z - prev.z > -0.8)
-    if (lie(hole, start) === 'Sand') {
-      marksSoon.current = { x: start.x, y: start.y, kind: 'scuff' }
-      spraySoon.current = true
-    } else spraySoon.current = false
+    spraySoon.current = false
     flight.current = { shot, index: -1, startTime: performance.now() + (still ? 0 : downswing(club)), drive, power: Math.sqrt(shotAim.power),
       strike, short: !!chip, struck: still, whooshed: still, skip }
     if (still) {
       impact(club, strike, drive, props.muted)
       setCard({ club, strike, key: performance.now() })
+      if (lie(hole, start) === 'Sand') {
+        marksSoon.current = { x: start.x, y: start.y, kind: 'scuff' }
+        spraySoon.current = true
+      }
     }
     onStrike()
   }
