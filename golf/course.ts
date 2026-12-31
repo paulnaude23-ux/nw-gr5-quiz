@@ -1,4 +1,5 @@
-import { course } from './state-mines.ts'
+import { course as lakeCourse } from './benoni-lake.ts'
+import { course as minesCourse } from './state-mines.ts'
 
 export type Point = { x: number; y: number }
 export type Lie = 'Tee' | 'Fairway' | 'Rough' | 'Sand' | 'Green' | 'Water' | 'Out'
@@ -181,32 +182,49 @@ function fairwayRoute(fairway: Ring[], tee: Point) {
   return route
 }
 
-export const courseName = course.name
-export const stateMines: Hole[] = course.holes.map(m => {
-  const tee = { x: m.tee[0], y: m.tee[1] }
-  const green = m.green.map(ring), fairway = m.fairway.map(ring), sand = m.bunker.map(ring)
-  const water = m.water.map(ring), tees = m.tees.map(ring)
-  const trees = m.trees.map(([x, y, r, kind]) => ({ x, y, r: Math.min(r, 6) * 0.75, kind }))
-  const boxes = [...green, ...fairway, ...sand, ...tees].map(r => r.box)
-  const box: Box = [
-    Math.min(-30, ...boxes.map(b => b[0])) - 32,
-    Math.min(-20, ...boxes.map(b => b[1])) - 24,
-    Math.max(30, ...boxes.map(b => b[2])) + 32,
-    Math.max(tee.y, ...boxes.map(b => b[3])) + 20,
-  ]
-  const rand = randomSource(m.hole * 7919)
-  rand()
-  return {
-    name: `State Mines ${m.hole}`, par: m.par, tee, firmness: firmnesses[(m.hole * 2) % 3],
-    wind: polar(rand() * 360, 3 + Math.floor(rand() * 4)), slope: polar(rand() * 360, 0.45),
-    fairway: [], water: [], sand: [], trees, bounds: Math.max(-box[0], box[2]),
-    map: { number: m.hole, green, fairway, sand, water, tees, trees, area: box, route: fairwayRoute(fairway, tee) },
-  }
-})
+export type CourseId = 'state-mines' | 'benoni-lake'
+export type Course = { id: CourseId; name: string; short: string; holes: Hole[] }
+
+function mappedHoles(course: MappedCourse, short: string): Hole[] {
+  return course.holes.map(m => {
+    const tee = { x: m.tee[0], y: m.tee[1] }
+    const green = m.green.map(ring), fairway = m.fairway.map(ring), sand = m.bunker.map(ring)
+    const water = m.water.map(ring), tees = m.tees.map(ring)
+    const trees = m.trees.map(([x, y, r, kind]) => ({ x, y, r: Math.min(r, 6) * 0.75, kind }))
+    const boxes = [...green, ...fairway, ...sand, ...tees].map(r => r.box)
+    const box: Box = [
+      Math.min(-30, ...boxes.map(b => b[0])) - 32,
+      Math.min(-20, ...boxes.map(b => b[1])) - 24,
+      Math.max(30, ...boxes.map(b => b[2])) + 32,
+      Math.max(tee.y, ...boxes.map(b => b[3])) + 20,
+    ]
+    const rand = randomSource(m.hole * 7919)
+    rand()
+    return {
+      name: `${short} ${m.hole}`, par: m.par, tee, firmness: firmnesses[(m.hole * 2) % 3],
+      wind: polar(rand() * 360, 3 + Math.floor(rand() * 4)), slope: polar(rand() * 360, 0.45),
+      fairway: [], water: [], sand: [], trees, bounds: Math.max(-box[0], box[2]),
+      map: { number: m.hole, green, fairway, sand, water, tees, trees, area: box, route: fairwayRoute(fairway, tee) },
+    }
+  })
+}
+
+export const courses: Record<CourseId, Course> = {
+  'state-mines': { id: 'state-mines', name: minesCourse.name, short: 'State Mines', holes: mappedHoles(minesCourse, 'State Mines') },
+  'benoni-lake': { id: 'benoni-lake', name: lakeCourse.name, short: 'Benoni Lake', holes: mappedHoles(lakeCourse, 'Benoni Lake') },
+}
+export const courseIds = Object.keys(courses) as CourseId[]
+export const courseName = courses['state-mines'].name
+export const stateMines = courses['state-mines'].holes
+export const benoniLake = courses['benoni-lake'].holes
 export const holes = stateMines.slice(0, 9)
 export const backNine = stateMines.slice(9)
 export type Round = 'front' | 'back' | 'full'
-export const rounds: Record<Round, Hole[]> = { front: holes, back: backNine, full: stateMines }
+export const roundsOf = (id: CourseId): Record<Round, Hole[]> => {
+  const all = courses[id].holes
+  return { front: all.slice(0, 9), back: all.slice(9), full: all }
+}
+export const rounds: Record<Round, Hole[]> = roundsOf('state-mines')
 
 function segmentGap(p: Point, ax: number, ay: number, bx: number, by: number) {
   const dx = bx - ax, dy = by - ay

@@ -224,6 +224,23 @@ test('short-game toggle and green reading', async ({ page }) => {
   await waitForShot(page)
 })
 
+test('Benoni Lake can be chosen and starts on its first hole', async ({ page }) => {
+  await page.getByRole('button', { name: 'Benoni Lake' }).tap()
+  await expect(page.getByRole('group', { name: 'Benoni Lake Club' })).toBeVisible()
+  await page.getByText('Play 9 Holes').tap()
+  await expect(page.locator('.hud b').first()).toHaveText('1/9')
+  await page.getByLabel('Menu').tap()
+  await expect(page.getByRole('dialog')).toContainText('Benoni Lake')
+  await page.getByLabel('Close').tap()
+  await page.getByLabel('Open course map').tap()
+  await expect(page.getByRole('dialog', { name: 'Course map' })).toBeVisible()
+  await page.getByLabel('Close course map').tap()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Benoni Lake' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByText('Resume Hole 1').tap()
+  await expect(page.locator('.hud b').first()).toHaveText('1/9')
+})
+
 test('back nine starts on State Mines hole 10', async ({ page }) => {
   await page.getByRole('button', { name: 'Back 9' }).tap()
   await page.getByText('Play 9 Holes').tap()

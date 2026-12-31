@@ -1,4 +1,4 @@
-import { distance, rounds, type Hole, type Round } from './course.ts'
+import { courses, distance, roundsOf, type CourseId, type Hole, type Round } from './course.ts'
 import type { Frame, Shot } from './physics.ts'
 
 type Replay = { strokes: number; paths: Frame[][]; strikes?: Tally }
@@ -15,10 +15,21 @@ export type Records = {
   backRound: Replay[]
   fullBest: number | null
   fullRound: Replay[]
+  // Benoni Lake keeps its own bests so State Mines scores stay where they were saved.
+  lakeBest: number | null
+  lakeRound: Replay[]
+  lakeBackBest: number | null
+  lakeBackRound: Replay[]
+  lakeFullBest: number | null
+  lakeFullRound: Replay[]
 }
 
 const storageKey = 'pocket-links.v2'
-const empty: Records = { best: null, streak: 0, day: '', muted: false, ghost: false, holes: {}, round: [], backBest: null, backRound: [], fullBest: null, fullRound: [] }
+const empty: Records = {
+  best: null, streak: 0, day: '', muted: false, ghost: false, holes: {}, round: [],
+  backBest: null, backRound: [], fullBest: null, fullRound: [],
+  lakeBest: null, lakeRound: [], lakeBackBest: null, lakeBackRound: [], lakeFullBest: null, lakeFullRound: [],
+}
 
 export function readRecords(): Records {
   try {
@@ -46,12 +57,20 @@ export function streak(records: Records, day: string) {
 
 export const total = (scores: Replay[]) => scores.reduce((sum, s) => sum + s.strokes, 0)
 
-const slots = { front: ['best', 'round'], back: ['backBest', 'backRound'], full: ['fullBest', 'fullRound'] } as const
-export const bestOf = (records: Records, kind: Round) => ({ score: records[slots[kind][0]], round: records[slots[kind][1]] })
+const slots = {
+  'state-mines': { front: ['best', 'round'], back: ['backBest', 'backRound'], full: ['fullBest', 'fullRound'] },
+  'benoni-lake': { front: ['lakeBest', 'lakeRound'], back: ['lakeBackBest', 'lakeBackRound'], full: ['lakeFullBest', 'lakeFullRound'] },
+} as const
+export const bestOf = (records: Records, kind: Round, course: CourseId = 'state-mines') => {
+  const [best, saved] = slots[course][kind]
+  return { score: records[best], round: records[saved] }
+}
+// State Mines hole keys stay "1"…"18". Other courses are prefixed so ghosts do not collide.
+export const holeKey = (course: CourseId, number: number) => course === 'state-mines' ? String(number) : `${course}:${number}`
 
-export function complete(records: Records, round: Replay[], day: string, kind: Round = 'front'): Records {
+export function complete(records: Records, round: Replay[], day: string, kind: Round = 'front', course: CourseId = 'state-mines'): Records {
   const result = round[round.length - 1]
-  const key = day || String(round.length + (kind === 'back' ? 9 : 0))
+  const key = day || holeKey(course, round.length + (kind === 'back' ? 9 : 0))
   const next = { ...records, holes: { ...records.holes } }
   if (!next.holes[key] || result.strokes < next.holes[key].strokes) next.holes[key] = result
   if (day && day !== records.day) {
@@ -59,9 +78,9 @@ export function complete(records: Records, round: Replay[], day: string, kind: R
     next.day = day
     delete next.holes[records.day]
   }
-  const [best, saved] = slots[kind]
+  const [best, saved] = slots[course][kind]
   const previous = records[best]
-  if (!day && round.length === rounds[kind].length && (previous === null || total(round) < previous)) {
+  if (!day && round.length === roundsOf(course)[kind].length && (previous === null || total(round) < previous)) {
     next[saved] = round
     next[best] = total(round)
   }
@@ -103,16 +122,17 @@ export function shareResult(h: Hole, day: string, shots: Shot[]) {
     shots.map(s => icons[s.club] + (s.penalty ? '➕' : '')).join('')
 }
 
-export type Progress = { kind: Round; day: string; number: number; round: Replay[]; shots: Shot[] }
+export type Progress = { course?: CourseId; kind: Round; day: string; number: number; round: Replay[]; shots: Shot[] }
 const progressKey = 'pocket-links.progress'
 
 export function readProgress(): Progress | null {
   try {
     const p = JSON.parse(localStorage.getItem(progressKey) ?? 'null')
-    if (!p || !rounds[p.kind as Round] || !Array.isArray(p.round) || !Array.isArray(p.shots)) return null
+    const course = (p?.course ?? 'state-mines') as CourseId
+    if (!p || !courses[course] || !roundsOf(course)[p.kind as Round] || !Array.isArray(p.round) || !Array.isArray(p.shots)) return null
     if (p.day && p.day !== utcDay()) return null
-    if (p.number < 0 || p.number >= rounds[p.kind as Round].length) return null
-    return p
+    if (p.number < 0 || p.number >= roundsOf(course)[p.kind as Round].length) return null
+    return { ...p, course }
   } catch { return null }
 }
 

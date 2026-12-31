@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { dailyHole, distance, greenGap, lie, pin, practiceHole, stateMines, type Hole } from '../golf/course.ts'
+import { benoniLake, dailyHole, distance, greenGap, lie, pin, practiceHole, stateMines, type Hole } from '../golf/course.ts'
 import { clubs, heading, puttRange, range, simulate, suggest, swing } from '../golf/physics.ts'
 import { bestOf, complete, readRecords, replay, scoreName, shareResult, streak } from '../golf/records.ts'
 
@@ -19,6 +19,18 @@ test('all State Mines tees and a year of repeatable UTC dailies have playable en
     assert.equal(lie(h, h.tee), 'Tee')
     assert.equal(lie(h, pin), 'Green')
     assert.ok(distance(h.slope) > 0 && distance(h.slope) < 1.65)
+    assert.ok([3, 4, 5].includes(h.par))
+  }
+})
+
+test('all Benoni Lake tees have a tee lie and the pin sits on the green', () => {
+  assert.equal(benoniLake.length, 18)
+  assert.equal(new Set(benoniLake.map(h => h.name)).size, 18)
+  assert.equal(benoniLake.reduce((sum, h) => sum + h.par, 0), 72)
+  for (const h of benoniLake) {
+    assert.equal(lie(h, h.tee), 'Tee', h.name)
+    assert.equal(lie(h, pin), 'Green', h.name)
+    assert.ok(h.map?.green.length && h.map.trees.length, h.name)
     assert.ok([3, 4, 5].includes(h.par))
   }
 })
@@ -145,6 +157,12 @@ test('mapped holes aim down the fairway and keep back nine records apart', () =>
   assert.equal(saved.backBest, 9)
   assert.equal(saved.best, null)
   assert.equal(saved.holes['18'].strokes, 1)
+  const lake = complete(saved, Array(9).fill(one), '', 'front', 'benoni-lake')
+  assert.equal(lake.lakeBest, 9)
+  assert.equal(lake.best, null)
+  assert.equal(lake.holes['benoni-lake:9'].strokes, 1)
+  assert.equal(bestOf(lake, 'front', 'benoni-lake').score, 9)
+  assert.equal(bestOf(lake, 'front').score, null)
 })
 
 test('trees stop shots, a drifting upswing curves them and wind shifts the landing', () => {

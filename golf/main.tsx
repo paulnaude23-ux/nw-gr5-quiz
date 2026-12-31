@@ -7,9 +7,9 @@ import {
 import '@fontsource/lilita-one/latin-400.css'
 import '@fontsource-variable/nunito'
 import './style.css'
-import { courseName, dailyHole, distance, lie, rangeHole, rounds, type Hole, type Point, type Round } from './course'
+import { courseIds, courses, dailyHole, distance, lie, rangeHole, roundsOf, type CourseId, type Hole, type Point, type Round } from './course'
 import { chipRange, clubs, heading, metres, range, suggest, type Chip, type Club, type Shot } from './physics'
-import { bestOf, complete, percent, readProgress, readRecords, replay, save, saveProgress, scoreName, shareResult, streak, tally, total, utcDay, type Progress, type Records, type Tally } from './records'
+import { bestOf, complete, holeKey, percent, readProgress, readRecords, replay, save, saveProgress, scoreName, shareResult, streak, tally, total, utcDay, type Progress, type Records, type Tally } from './records'
 import { landscape } from './landscape'
 import { Field } from './Field'
 import { unlock } from './sound'
@@ -156,6 +156,7 @@ function App() {
   const [day, setDay] = useState('')
   const [number, setNumber] = useState(0)
   const [kind, setKind] = useState<Round>(() => readProgress()?.kind ?? 'front')
+  const [courseId, setCourseId] = useState<CourseId>(() => readProgress()?.course ?? 'state-mines')
   const [target, setTarget] = useState<Point | null>(null)
   const [chipMode, setChipMode] = useState<Chip>('Pitch')
   const [reading, setReading] = useState(0)
@@ -167,18 +168,19 @@ function App() {
   const [practice, setPractice] = useState<{ strikes: Tally; last: number | null }>({ strikes: { pure: 0, total: 0 }, last: null })
   const [notice, setNotice] = useState({ key: 0, text: '' })
   const daily = useMemo(() => day ? dailyHole(day) : null, [day])
-  const nine = rounds[kind]
+  const course = courses[courseId]
+  const nine = roundsOf(courseId)[kind]
   const last = nine.length - 1
   const onRange = mode === 'range'
   const h = onRange ? rangeHole : daily ?? nine[number]
   const holeNumber = h.map?.number ?? number + 1
-  const { round: bestRound, score: bestScore } = bestOf(records, kind)
+  const { round: bestRound, score: bestScore } = bestOf(records, kind, courseId)
   const ball = shots.at(-1)?.end ?? h.tee
   const surface = lie(h, ball)
   const recommended = onRange ? null : suggest(surface, distance(ball), h, ball)
   const chip = club === 'Wedge' && distance(ball) <= chipRange ? chipMode : null
   const strokes = shots.reduce((sum, s) => sum + (s.penalty ? 2 : 1), 0) + Number(moving)
-  const best = (daily ? null : bestRound[number]) ?? records.holes[day || String(holeNumber)]
+  const best = (daily ? null : bestRound[number]) ?? records.holes[day || holeKey(courseId, holeNumber)]
   const finished = shots.at(-1)?.sunk
   const strikes = tally(finished ? [] : shots, round)
   const facing = heading(ball, h, target)
@@ -188,10 +190,10 @@ function App() {
   useEffect(() => {
     if (mode === 'home' || mode === 'range') return
     const done = shots.at(-1)?.sunk && (daily || number === last)
-    const progress = done ? null : { kind, day, number, round, shots }
+    const progress = done ? null : { course: courseId, kind, day, number, round, shots }
     saveProgress(progress)
     setSaved(progress)
-  }, [mode, kind, day, number, round, shots, daily, last])
+  }, [mode, courseId, kind, day, number, round, shots, daily, last])
 
   function teeOff(index: number, date = '') {
     if (index === 0) setRound([])
@@ -206,6 +208,7 @@ function App() {
     if (!records.muted) unlock()
   }
   function resume(p: Progress) {
+    setCourseId(p.course ?? 'state-mines')
     setKind(p.kind)
     setDay(p.day)
     setNumber(p.number)
@@ -253,7 +256,7 @@ function App() {
     if (shot.sunk) {
       const scores = [...round, replay(played)]
       setRound(scores)
-      setRecords(current => complete(current, scores, day, kind))
+      setRecords(current => complete(current, scores, day, kind, courseId))
       setDialog('finish')
       navigator.vibrate?.([12, 38, 12])
     } else {
@@ -281,13 +284,16 @@ function App() {
         </svg>
       </h1>
       <section className="start">
-        <div className="course" role="group" aria-label={courseName}>
-          <span>State Mines</span>
+        <div className="venues" role="group" aria-label="Course">
+          {courseIds.map(id => <button key={id} aria-pressed={courseId === id} onClick={() => setCourseId(id)}>{courses[id].short}</button>)}
+        </div>
+        <div className="course" role="group" aria-label={course.name}>
+          <span>{course.short}</span>
           {(['front', 'back', 'full'] as const).map(k => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
             {k === 'front' ? 'Front 9' : k === 'back' ? 'Back 9' : '18'}</button>)}
         </div>
         {saved && <button className="action resume" onClick={() => resume(saved)}><Flag fill="currentColor" />
-          Resume {saved.day ? 'Daily' : `Hole ${rounds[saved.kind][saved.number].map?.number}`}<ArrowRight /></button>}
+          Resume {saved.day ? 'Daily' : `Hole ${roundsOf(saved.course ?? 'state-mines')[saved.kind][saved.number].map?.number}`}<ArrowRight /></button>}
         <button className={saved ? 'action secondary' : 'action'} onClick={() => teeOff(0)}><Flag fill="currentColor" />Play {nine.length} Holes<ArrowRight /></button>
         <button className="action secondary" onClick={() => teeOff(0, utcDay())}><CalendarDays />Daily Hole<ChevronRight /></button>
         <button className="action secondary" onClick={openRange}><Target />Range<ChevronRight /></button>
@@ -297,7 +303,7 @@ function App() {
         </div>
       </section>
     </> : <>
-      <Field key={`${mode}-${kind}-${number}-${day}`} hole={h} start={ball} club={club} chip={chip} reading={reading} target={target} onTarget={setTarget} muted={records.muted}
+      <Field key={`${mode}-${courseId}-${kind}-${number}-${day}`} hole={h} start={ball} club={club} chip={chip} reading={reading} target={target} onTarget={setTarget} muted={records.muted}
         onNeedClub={() => notify('Tap a club below to start your swing')}
         blocked={!!dialog || moving} ghost={records.ghost && !onRange ? best?.paths[shots.length] ?? null : null}
         onStrike={() => { setLiveDistance(onRange ? '0' : metres(ball)); setMoving(true) }}
@@ -361,7 +367,7 @@ function App() {
       <button className="link" onClick={home}><House /> Home</button>
     </Dialog>}
     {dialog === 'menu' && !onRange && <Dialog label="Menu" close={() => setDialog(null)}>
-      <h2>{daily ? h.name : 'State Mines'}</h2>
+      <h2>{daily ? h.name : course.short}</h2>
       <p>{daily ? `${day} · UTC` : `Hole ${holeNumber} of 18`} · Par {h.par}</p>
       <button className="action" onClick={() => setDialog(null)}>Resume</button>
       <button className="action secondary" onClick={() => setDialog('help')}><CircleHelp /> How to play</button>
@@ -380,7 +386,7 @@ function App() {
         <button className="action" onClick={() => teeOff(0, utcDay())}>Play again</button>
         <button className="link" onClick={home}><House /> Home</button>
       </> : <>
-        <p>{number === last ? `Round complete · ${total(round)} strokes` : `State Mines · ${Math.round(distance(h.tee))} m`}</p>
+        <p>{number === last ? `Round complete · ${total(round)} strokes` : `${course.short} · ${Math.round(distance(h.tee))} m`}</p>
         <button className="action" onClick={() => number === last ? setDialog('card') : teeOff(number + 1)}>
           {number === last ? 'Final scorecard' : 'Next hole'} <ArrowRight />
         </button>

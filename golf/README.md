@@ -39,11 +39,12 @@ Each club launches, peaks and lands at its own angle. Drag and backspin lift sha
 can play a Pitch or a Bump & run. On the green the camera drops lower, the putter's power is
 sized to the putt, and Read briefly shows the break. Fast or off-centre putts lip out.
 
-The course is State Mines Country Club. Play the front nine, the back nine or all 18.
+Play State Mines Country Club or Benoni Lake Club. Choose the course on the title screen, then the front nine, the back nine or all 18. Each course keeps its own best round and ghost replays.
 An unfinished round is saved and can be resumed from the title screen. Its
 fairways, greens, bunkers, water, tees and trees come from the Tagshot hole editor and are
-stored in `state-mines.ts`. To refresh them, run
-`node scripts/import-tagshot.mjs <path-to-hole-editor>`.
+stored in `state-mines.ts` and `benoni-lake.ts`. To refresh them, run
+`node scripts/import-tagshot.mjs <path-to-hole-editor>` for State Mines, or pass
+`benoni-lake` as the second argument.
 
 Nine-hole and daily records live in this browser under `pocket-links.v2`. Ghost mode
 replays the corresponding shot of your best completed round, falling back to the best
