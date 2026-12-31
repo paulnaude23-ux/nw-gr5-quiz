@@ -7,7 +7,7 @@ Use `npm run preview` to try that production build.
 
 Choose a club before each shot. The star marks the suggested club. Swipe **down** on the
 course to set power, slide left or right to aim, then swipe **up** in the same gesture to
-strike. The golfer takes the club back as you pull down, pauses at the top, then swings
+strike. The club takes back as you pull down, pauses at the top, then swings
 through and holds the finish after the strike. A straight, centred upswing is pure; drifting left draws or hooks and drifting right
 fades or slices. Above 85% power the readout shows Max and the shot scatters slightly. Lift
 before the upswing to cancel. Dots show the first 70% of a perfect, windless flight. Wind

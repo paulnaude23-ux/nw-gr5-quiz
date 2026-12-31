@@ -1,7 +1,7 @@
 import { area, distance, green, greenBox, inside, lie, onGreen, randomSource, treesOf, within, type CourseMap, type Hole, type Oval, type Point, type Ring } from './course'
 import { ballRadius, cupRadius, heading, loftOf, metres, type Chip, type Frame, type Impact, type Swing, type Club, range } from './physics'
 import { projection, type Camera } from './camera'
-import { acaciaSprite, drawBall, drawClub, drawGolfer, jacarandaSprite, leafSprite, pineSprite, rockSprite, shaded } from './sprites'
+import { acaciaSprite, drawBall, drawClub, jacarandaSprite, leafSprite, pineSprite, rockSprite, shaded } from './sprites'
 import { lightOf, type Light } from './lighting'
 
 type Context = CanvasRenderingContext2D
@@ -665,7 +665,6 @@ export function draw(c: Context, view: View, width: number, height: number) {
   const stanceY = stance.y - clubSize * (lie(h, origin) === 'Tee' ? 1.15 : 0.75)
   const showClub = club && travel > -1.35 && stance.depth > 0
   const swingX = stance.x - clubSize * 0.72
-  if (showClub) drawGolfer(c, club, swingX, stanceY, clubSize, travel, lag)
   if (showClub && travel < -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, lag)
   if (drop === null || drop < 1) drawBall(c, drop === null ? center.x : cup.x, ballY, radius, tee)
   if (showClub && travel >= -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, lag)

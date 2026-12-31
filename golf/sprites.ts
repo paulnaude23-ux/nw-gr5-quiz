@@ -272,7 +272,6 @@ function clubModel(name: Club): Face[] {
 
 const models = new Map<Club, Face[]>()
 
-const mix = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 const unit = (v: V3): V3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
 const turn = (v: V3, axis: V3, angle: number): V3 => {
   const k = unit(axis), c = Math.cos(angle), s = Math.sin(angle), d = k[0] * v[0] + k[1] * v[1] + k[2] * v[2]
@@ -305,14 +304,12 @@ function swingAngles(name: Club, travel: number, lag = 0) {
     hinge = (lag > 0 ? Math.max(set, Math.min(1, lag)) : set) * 0.38
     if (travel < 0) hinge = 0
   }
-  const hip = name === 'Putter' ? angle * 0.07 : angle * 0.22
   const shoulder = name === 'Putter' ? angle * 0.12 : angle * 0.36
   const weight = name === 'Putter' ? travel * 0.18 : travel >= 0 ? travel * 0.7 : travel * 0.95
-  return { angle, hinge, hip, shoulder, weight, axis: planeAxis(name) }
+  return { angle, hinge, shoulder, weight, axis: planeAxis(name) }
 }
 
 const chest: V3 = [-6.2, -2.2, 14.2]
-const hipJoint: V3 = [-6.4, -2.35, 8.3]
 
 function swung(p: V3, name: Club, travel: number, lag = 0): V3 {
   const { angle, hinge, shoulder, weight, axis } = swingAngles(name, travel, lag)
@@ -382,77 +379,5 @@ export function drawClub(c: Context, name: Club, x: number, y: number, size: num
     c.fill()
     c.stroke()
   }
-  c.restore()
-}
-
-// Stylised right-handed golfer from behind. Hips, shoulders and arms follow the swing.
-export function drawGolfer(c: Context, name: Club, x: number, y: number, size: number, travel: number, lag = 0) {
-  const scale = size * 0.78
-  const screen = ([px, pf, pu]: V3) => [x + px * scale, y + size * 0.28 - ((pu - 1) * 0.9 + pf * 0.55) * scale]
-  const grip = swung(hands, name, travel, lag)
-  const { hip, shoulder, weight } = swingAngles(name, travel, lag)
-  const shift = (p: V3): V3 => [p[0] + weight, p[1], p[2]]
-  const turnHip = (p: V3) => shift(around(p, [hipJoint[0], hipJoint[1], 0], [0, 0, 1], hip))
-  const turnShoulder = (p: V3) => shift(around(p, [chest[0], chest[1], 0], [0, 0, 1], shoulder))
-  const limb = (a: V3, b: V3, width: number, color: string) => {
-    const [x0, y0] = screen(a), [x1, y1] = screen(b)
-    c.strokeStyle = color
-    c.lineWidth = Math.max(1.5, width * scale)
-    c.lineCap = 'round'
-    c.beginPath()
-    c.moveTo(x0, y0)
-    c.lineTo(x1, y1)
-    c.stroke()
-  }
-  const blob = (p: V3, rx: number, ry: number, color: string) => {
-    const [sx, sy] = screen(p)
-    c.fillStyle = color
-    c.beginPath()
-    c.ellipse(sx, sy, Math.max(1, rx * scale), Math.max(1, ry * scale), 0, 0, Math.PI * 2)
-    c.fill()
-  }
-  const pelvis = turnHip(hipJoint)
-  const leadHip = turnHip([-7.7, -1.9, 8.1])
-  const trailHip = turnHip([-5.1, -2.7, 8.1])
-  const leadKnee: V3 = [mix(leadHip, turnHip([-8.4, -1.1, 0.4]), 0.52)[0] - 0.15, mix(leadHip, turnHip([-8.4, -1.1, 0.4]), 0.52)[1], 4.3]
-  const trailLift = travel < -0.35 ? Math.min(1.4, (-travel - 0.35) * 1.6) : 0
-  const trailFoot = turnHip([-4.5, -2.8, 0.35 + trailLift])
-  const leadFoot = turnHip([-8.4, -1.05, 0.3])
-  const trailKnee: V3 = [mix(trailHip, trailFoot, 0.5)[0] + 0.2, mix(trailHip, trailFoot, 0.5)[1], 4.1 + trailLift * 0.4]
-  const leadShoulder = turnShoulder([-8.35, -1.85, 16.3])
-  const trailShoulder = turnShoulder([-4.15, -2.65, 16.15])
-  const neck = turnShoulder([-6.25, -2.15, 17.3])
-  // The head stays down on the ball while the body turns.
-  const head = shift([-6.3, -2.05, 18.7])
-  const bend = Math.min(1, Math.abs(travel) + lag * 0.4)
-  const leadElbow = mix(leadShoulder, grip, 0.5)
-  const trailElbow = mix(mix(trailShoulder, grip, 0.42), turnShoulder([-3.6, -3.3, 12.2]), 0.28 + bend * 0.34)
-  c.save()
-  blob([-6.2 + weight * 0.4, -2.2, 0.12], 3.6, 1.15, '#123a2638')
-  limb(leadHip, leadKnee, 1.35, '#1b3c4c')
-  limb(leadKnee, leadFoot, 1.15, '#1b3c4c')
-  limb(trailHip, trailKnee, 1.35, '#173642')
-  limb(trailKnee, trailFoot, 1.15, '#173642')
-  blob(leadFoot, 0.95, 0.4, '#f7fafb')
-  blob(trailFoot, 0.95, 0.4, '#e7eef1')
-  limb(trailShoulder, trailElbow, 1.05, '#e7b892')
-  limb(trailElbow, grip, 0.9, '#e7b892')
-  const shirt = [leadShoulder, trailShoulder, trailHip, leadHip].map(screen)
-  c.fillStyle = '#f4f0e4'
-  c.beginPath()
-  c.moveTo(shirt[0][0], shirt[0][1])
-  c.lineTo(shirt[1][0], shirt[1][1])
-  c.lineTo(shirt[2][0], shirt[2][1])
-  c.lineTo(shirt[3][0], shirt[3][1])
-  c.closePath()
-  c.fill()
-  limb(leadShoulder, trailShoulder, 1.55, '#f7f4ea')
-  limb(pelvis, neck, 1.7, '#efe8d8')
-  limb(leadShoulder, leadElbow, 1.02, '#f0c7a4')
-  limb(leadElbow, grip, 0.88, '#f0c7a4')
-  blob(grip, 0.7, 0.55, '#f6d7bc')
-  blob(head, 1.42, 1.52, '#f0c7a4')
-  blob([head[0], head[1] - 0.12, head[2] + 0.9], 1.62, 0.58, '#123e34')
-  blob([head[0] + 0.85, head[1] + 0.15, head[2] + 0.72], 0.78, 0.3, '#ffdb42')
   c.restore()
 }
