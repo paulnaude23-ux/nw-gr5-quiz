@@ -13,6 +13,7 @@ import { bestOf, complete, holeKey, percent, readProgress, readRecords, replay, 
 import { landscape } from './landscape'
 import type { Flyover } from './flyover'
 import { Field } from './Field'
+import { readQualityChoice, resolveQuality, saveQualityChoice, type QualityChoice } from './quality'
 import { unlock } from './sound'
 import { fitViewport } from './viewport'
 
@@ -24,6 +25,16 @@ function Poster() {
     return () => observer.disconnect()
   }, [])
   return <canvas className="poster" ref={canvas} aria-hidden="true" />
+}
+
+function QualityPick({ choice, resolved, onChoice }: { choice: QualityChoice; resolved: string; onChoice: (choice: QualityChoice) => void }) {
+  return <div className="quality" role="group" aria-label="Graphics quality">
+    <span>Graphics{choice === 'auto' ? ` · ${resolved}` : ''}</span>
+    {(['auto', 'low', 'medium', 'high'] as const).map(level =>
+      <button key={level} aria-pressed={choice === level} onClick={() => onChoice(level)}>
+        {level === 'auto' ? 'Auto' : level === 'low' ? 'Low' : level === 'medium' ? 'Medium' : 'High'}
+      </button>)}
+  </div>
 }
 
 function Dialog({ children, close, label }: { children: ReactNode; close?: () => void; label: string }) {
@@ -169,6 +180,12 @@ function App() {
   const [notice, setNotice] = useState({ key: 0, text: '' })
   const [flyover, setFlyover] = useState<Flyover | null>(null)
   const [flyPick, setFlyPick] = useState(false)
+  const [qualityChoice, setQualityChoice] = useState<QualityChoice>(readQualityChoice)
+  const quality = resolveQuality(qualityChoice)
+  function chooseQuality(choice: QualityChoice) {
+    setQualityChoice(choice)
+    saveQualityChoice(choice)
+  }
   const daily = useMemo(() => day ? dailyHole(day) : null, [day])
   const course = courses[courseId]
   const nine = roundsOf(courseId)[kind]
@@ -320,7 +337,7 @@ function App() {
         blocked={!!dialog || moving || !!flyover} ghost={records.ghost && !onRange ? best?.paths[shots.length] ?? null : null}
         flyover={flyover} preview={preview} onFlyoverEnd={() => setFlyover(null)}
         onStrike={() => { setLiveDistance(onRange ? '0' : metres(ball)); setMoving(true) }}
-        onDistance={setLiveDistance} onFinish={finish} />
+        onDistance={setLiveDistance} onFinish={finish} quality={quality} />
       <header>
         <button className="circle" aria-label="Menu" disabled={moving} onClick={() => setDialog('menu')}><Menu /></button>
         {onRange ? <div className="hud">
@@ -385,6 +402,7 @@ function App() {
       <p>{practice.strikes.total} {practice.strikes.total === 1 ? 'shot' : 'shots'} · {percent(practice.strikes)} pure</p>
       <button className="action" onClick={() => setDialog(null)}>Resume</button>
       <button className="action secondary" onClick={() => setDialog('help')}><CircleHelp /> How to play</button>
+      <QualityPick choice={qualityChoice} resolved={quality} onChoice={chooseQuality} />
       {saved && <button className="action secondary" onClick={() => resume(saved)}><Flag /> Back to round</button>}
       <button className="link" onClick={openRange}><Target /> Reset range</button>
       <button className="link" onClick={home}><House /> Home</button>
@@ -394,6 +412,7 @@ function App() {
       <p>{daily ? `${day} · UTC` : `Hole ${holeNumber} of 18`} · Par {h.par}</p>
       <button className="action" onClick={() => setDialog(null)}>Resume</button>
       <button className="action secondary" onClick={() => setDialog('help')}><CircleHelp /> How to play</button>
+      <QualityPick choice={qualityChoice} resolved={quality} onChoice={chooseQuality} />
       <button className="action secondary" onClick={openRange}><Target /> Range</button>
       <button className="link" onClick={home}><House /> Save & exit</button>
       <button className="link" onClick={() => { saveProgress(null); setSaved(null); home() }}><X /> Abandon round</button>

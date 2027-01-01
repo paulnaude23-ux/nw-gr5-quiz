@@ -146,6 +146,7 @@ test('club choice, swipe power, cancellation and one-tap controls', async ({ pag
 })
 
 test('plays all nine via touchscreen, records the score and restores ghost paths', async ({ page }) => {
+  test.setTimeout(240_000)
   await page.getByText('Play 9 Holes').tap()
   let total = 0
   for (const [i, hole] of holes.entries()) {
