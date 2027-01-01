@@ -37,70 +37,101 @@ export function pineSprite(variant: number) {
 // Broadleaf trees for the mapped course. The base sits at the bottom centre.
 export function leafSprite(kind: string, variant: number) {
   const canvas = document.createElement('canvas')
-  canvas.width = 200
-  canvas.height = 200
+  const bush = kind === 'bush'
+  canvas.width = 220
+  canvas.height = bush ? 170 : 360
   const c = canvas.getContext('2d')!
   const palettes = [
-    ['#8fc24a', '#4f9a3c', '#24693a', '#164d31'],
-    ['#6fb04a', '#3a8a45', '#1d5f3c', '#124630'],
-    ['#a8c552', '#6aa23a', '#3b7633', '#23552c'],
+    ['#8fca4e', '#4f9440', '#246338', '#143f28'],
+    ['#7bb646', '#3f833c', '#1d5532', '#123828'],
+    ['#9dcc52', '#5a9a40', '#2a6a36', '#184830'],
   ]
   const [light, mid, dark, deep] = palettes[variant % 3]
-  const bush = kind === 'bush'
   const wide = kind === 'wide' || kind === 'clump'
   if (!bush) {
-    c.fillStyle = gradient(c, 92, 0, 16, 0, ['#5d4330', '#9a7048', '#3a2e22'])
-    c.fillRect(93, 110, 14, 90)
+    const trunk = c.createLinearGradient(96, 0, 124, 0)
+    trunk.addColorStop(0, '#6a4a30')
+    trunk.addColorStop(0.45, '#a67a4c')
+    trunk.addColorStop(1, '#3d2c1e')
+    c.fillStyle = trunk
+    c.beginPath()
+    c.moveTo(104, 168)
+    c.lineTo(116, 168)
+    c.lineTo(122, 352)
+    c.lineTo(98, 352)
+    c.closePath()
+    c.fill()
+    c.strokeStyle = '#3a2818'
+    c.lineWidth = 1.4
+    for (let y = 190; y < 340; y += 16) {
+      c.beginPath()
+      c.moveTo(106, y)
+      c.quadraticCurveTo(110, y + 6, 114, y + 2)
+      c.stroke()
+    }
+    c.strokeStyle = '#5a3c24'
+    c.lineWidth = 5
+    c.lineCap = 'round'
+    c.beginPath()
+    c.moveTo(110, 176)
+    c.lineTo(78, 132)
+    c.moveTo(110, 168)
+    c.lineTo(146, 126)
+    c.stroke()
   }
-  const cy = bush ? 158 : wide ? 98 : 84
-  const rx = wide ? 92 : bush ? 88 : 78
-  const ry = bush ? 40 : wide ? 58 : 70
-  const blobs = [[0, 0, 1], [-0.45, 0.18, 0.62], [0.45, 0.2, 0.62], [-0.2, -0.4, 0.6], [0.25, -0.35, 0.58]]
-  for (const [bx, by, s] of blobs) {
-    const x = 100 + bx * rx, y = cy + by * ry
-    const fill = c.createRadialGradient(x - rx * s * 0.35, y - ry * s * 0.4, 2, x, y, rx * s)
-    fill.addColorStop(0, light)
-    fill.addColorStop(0.45, mid)
-    fill.addColorStop(0.85, dark)
-    fill.addColorStop(1, deep)
+  const cy = bush ? 96 : wide ? 148 : 128
+  const rx = wide ? 100 : bush ? 96 : 86
+  const ry = bush ? 52 : wide ? 78 : 108
+  const clusters = bush ? 16 : 34
+  for (let i = 0; i < clusters; i++) {
+    const a = i * 2.399 + variant
+    const ring = 0.18 + (i % 7) * 0.11
+    const x = 110 + Math.cos(a) * rx * ring
+    const y = cy + Math.sin(a * 1.3) * ry * ring * 0.85 - (bush ? 0 : 8)
+    const s = 0.28 + (i % 5) * 0.05
+    const shade = y < cy - ry * 0.15 ? light : y > cy + ry * 0.2 ? dark : mid
+    const fill = c.createRadialGradient(x - 8, y - 10, 2, x, y, rx * s)
+    fill.addColorStop(0, shade)
+    fill.addColorStop(0.55, mid)
+    fill.addColorStop(1, i % 3 ? dark : deep)
     c.fillStyle = fill
     c.beginPath()
-    c.ellipse(x, y, Math.min(rx * s, 98 - Math.abs(x - 100)), ry * s, 0, 0, Math.PI * 2)
+    c.ellipse(x, y, rx * s, ry * s * 0.72, a * 0.2, 0, Math.PI * 2)
     c.fill()
   }
-  return canvas
-}
-
-export function acaciaSprite(variant: number) {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 200
-  const c = canvas.getContext('2d')!
-  c.strokeStyle = '#5a4330'
-  c.lineCap = 'round'
-  c.lineWidth = 11
-  c.beginPath(); c.moveTo(100, 200); c.lineTo(100, 120); c.stroke()
-  c.lineWidth = 6
-  c.beginPath(); c.moveTo(100, 125); c.lineTo(62, 72); c.moveTo(100, 125); c.lineTo(140, 70); c.moveTo(100, 122); c.lineTo(104, 66); c.stroke()
-  const [light, mid, dark] = variant % 2 ? ['#a9bf4c', '#6f9a3a', '#3f6e32'] : ['#93b84a', '#5f8f3c', '#356432']
-  for (const [x, y, rx, ry, color] of [[100, 70, 96, 20, dark], [100, 60, 88, 18, mid], [70, 54, 50, 12, light], [128, 56, 44, 10, light]] as const) {
-    c.fillStyle = color
-    c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); c.fill()
-  }
+  // A sunlit crown so the canopy reads as leaves, not a flat blob.
+  const crown = c.createRadialGradient(92, cy - ry * 0.45, 4, 110, cy, rx)
+  crown.addColorStop(0, light + 'cc')
+  crown.addColorStop(0.45, mid + '55')
+  crown.addColorStop(1, deep + '00')
+  c.fillStyle = crown
+  c.beginPath()
+  c.ellipse(110, cy, rx * 0.92, ry * 0.9, 0, 0, Math.PI * 2)
+  c.fill()
   return canvas
 }
 
 export function jacarandaSprite(variant: number) {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 200
+  canvas.width = 220
+  canvas.height = 340
   const c = canvas.getContext('2d')!
-  c.fillStyle = gradient(c, 92, 0, 16, 0, ['#4d3a2e', '#8a6a52', '#33281f'])
-  c.fillRect(93, 110, 14, 90)
-  const palette = variant % 2 ? ['#d7b8ff', '#a77be0', '#6f4aa8'] : ['#c9a6f5', '#9470d0', '#5e3f96']
-  for (const [x, y, r] of [[100, 84, 62], [58, 100, 42], [142, 100, 42], [80, 56, 40], [124, 58, 38]]) {
-    const fill = c.createRadialGradient(x - r * 0.35, y - r * 0.4, 2, x, y, r)
-    fill.addColorStop(0, palette[0]); fill.addColorStop(0.5, palette[1]); fill.addColorStop(1, palette[2])
+  const trunk = c.createLinearGradient(98, 0, 122, 0)
+  trunk.addColorStop(0, '#5a4030')
+  trunk.addColorStop(0.5, '#8d684c')
+  trunk.addColorStop(1, '#33261c')
+  c.fillStyle = trunk
+  c.fillRect(100, 168, 18, 172)
+  const palette = variant % 2 ? ['#e0c4ff', '#b084ea', '#6d48a8'] : ['#d4b0f6', '#9a6fd4', '#5c3c96']
+  for (let i = 0; i < 22; i++) {
+    const a = i * 2.2 + variant
+    const x = 110 + Math.cos(a) * (18 + (i % 5) * 12)
+    const y = 118 + Math.sin(a * 1.4) * (16 + (i % 4) * 10)
+    const r = 28 + (i % 4) * 6
+    const fill = c.createRadialGradient(x - r * 0.3, y - r * 0.35, 2, x, y, r)
+    fill.addColorStop(0, palette[0]); fill.addColorStop(0.55, palette[1]); fill.addColorStop(1, palette[2])
     c.fillStyle = fill
-    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill()
+    c.beginPath(); c.ellipse(x, y, r, r * 0.78, 0, 0, Math.PI * 2); c.fill()
   }
   return canvas
 }
@@ -150,15 +181,28 @@ export function drawBall(c: Context, x: number, y: number, radius: number, tee: 
   c.strokeStyle = '#36545360'
   c.lineWidth = 0.04
   c.stroke()
-  if (radius > 11) {
-    for (let row = -4; row <= 4; row++) for (let col = -4; col <= 4; col++) {
-      const a = (col + (row % 2) / 2) * 0.34, b = row * 0.32
-      const px = Math.sin(a) * Math.cos(b) * 0.95, py = Math.sin(b) * 0.95
+  if (radius > 5) {
+    for (let row = -6; row <= 6; row++) for (let col = -6; col <= 6; col++) {
+      const a = (col + (row % 2) / 2) * 0.26, b = row * 0.24
+      const px = Math.sin(a) * Math.cos(b) * 0.96, py = Math.sin(b) * 0.96
+      if (px * px + py * py > 0.86) continue
+      const face = Math.max(0.15, Math.cos(a) * Math.cos(b))
       c.beginPath()
-      c.ellipse(px, py, 0.09 * Math.cos(a) * Math.cos(b), 0.09, Math.atan2(py, px), 0, 2 * Math.PI)
-      c.fillStyle = `rgba(53,96,130,${0.14 + (px + py) * 0.07})`
+      c.ellipse(px, py, 0.07 * face, 0.065, Math.atan2(py, px), 0, 2 * Math.PI)
+      c.fillStyle = `rgba(70,110,140,${0.16 + (0.35 - px - py) * 0.12})`
+      c.fill()
+      c.beginPath()
+      c.ellipse(px - 0.015, py - 0.02, 0.028 * face, 0.022, 0, 0, 2 * Math.PI)
+      c.fillStyle = 'rgba(255,255,255,0.35)'
       c.fill()
     }
+    const shine = c.createRadialGradient(-0.38, -0.48, 0.02, -0.3, -0.4, 0.42)
+    shine.addColorStop(0, 'rgba(255,255,255,0.85)')
+    shine.addColorStop(1, 'rgba(255,255,255,0)')
+    c.fillStyle = shine
+    c.beginPath()
+    c.arc(0, 0, 1, 0, 2 * Math.PI)
+    c.fill()
   }
   c.restore()
 }
@@ -210,19 +254,25 @@ function clubModel(name: Club): Face[] {
   if (clubs[name].wood) {
     // Rounded driver head: flat face toward the target, crown bulging back.
     const rings: V3[][] = []
-    for (let k = 0; k <= 9; k++) {
-      const t = k / 9
-      const back = t * 3.1
-      const w = 2.3 * Math.sqrt(Math.max(0.05, 1 - t * t * 0.95))
-      const h = 0.95 * (1 - t * 0.6)
-      rings.push(Array.from({ length: 18 }, (_, i): V3 => {
-        const a = i / 18 * Math.PI * 2
-        return [0.2 + Math.cos(a) * w, faceAt - back, 0.95 + Math.sin(a) * h]
+    for (let k = 0; k <= 14; k++) {
+      const t = k / 14
+      const back = t * 3.15
+      const w = 2.35 * Math.sqrt(Math.max(0.05, 1 - t * t * 0.92))
+      const h = 1.05 * (1 - t * 0.48)
+      rings.push(Array.from({ length: 22 }, (_, i): V3 => {
+        const a = i / 22 * Math.PI * 2
+        return [0.2 + Math.cos(a) * w, faceAt - back, 0.92 + Math.sin(a) * h]
       }))
     }
-    solid(faces, rings, '#2f4c66', 0.6)
-    faces.push({ points: rings[0].map(([x, f, u]): V3 => [x, f + 0.02, u]), color: rgb('#c9d6de'), shine: 0.6 })
-    faces.push({ points: [[0.08, faceAt - 0.1, 1.93], [0.32, faceAt - 0.1, 1.93], [0.3, faceAt - 1.4, 1.75], [0.1, faceAt - 1.4, 1.75]], color: rgb('#ffffff'), shine: 0 })
+    solid(faces, rings, '#14181d', 0.82)
+    faces.push({ points: rings[0].map(([x, f, u]): V3 => [x, f + 0.04, u]), color: rgb('#e7eef2'), shine: 0.9 })
+    // A bright leading edge so the face still reads when the crown is seen from above.
+    faces.push({ points: rings[0].filter((_, i) => i <= 6 || i >= 16).map(([x, f, u]): V3 => [x, f + 0.06, u + 0.08]), color: rgb('#f4f8fb'), shine: 0.7 })
+    for (let g = 0; g < 6; g++) {
+      const u = 0.38 + g * 0.2
+      faces.push({ points: [[-1.35, faceAt + 0.05, u], [1.7, faceAt + 0.05, u], [1.7, faceAt + 0.05, u + 0.045], [-1.35, faceAt + 0.05, u + 0.045]], color: rgb('#8e9aa3'), shine: 0.25 })
+    }
+    faces.push({ points: [[0.02, faceAt - 0.08, 1.92], [0.28, faceAt - 0.08, 1.92], [0.26, faceAt - 1.55, 1.72], [0.04, faceAt - 1.55, 1.72]], color: rgb('#f7fbff'), shine: 0.2 })
     heel = [-1.95, faceAt - 0.35, 1.35]
   } else if (name === 'Putter') {
     const box = (x0: number, x1: number, f0: number, f1: number, u0: number, u1: number, color: string) => {
@@ -252,20 +302,20 @@ function clubModel(name: Club): Face[] {
     ]
     const xs = [-1.9, 2.0, 2.3]
     const tops = [0.58, 1, 0.84].map(t => t * tall)
-    solid(faces, xs.map((x, i) => section(x, tops[i])), '#c8d4dc', 0.55)
+    solid(faces, xs.map((x, i) => section(x, tops[i])), '#d5e0e6', 0.62)
     // Cavity on the back of the blade, facing the camera.
     const at = (x: number, k: number): V3 => {
       const top = tops[0] + (tops[1] - tops[0]) * (x - xs[0]) / (xs[1] - xs[0])
       const u = 0.5 + (top - 0.5) * k
       return [x, backAt(u, top) - 0.12, u]
     }
-    faces.push({ points: [at(-1.4, 0.18), at(1.7, 0.18), at(1.7, 0.75), at(-1.4, 0.75)], color: rgb('#71848f'), shine: 0.2 })
+    faces.push({ points: [at(-1.35, 0.22), at(1.85, 0.22), at(1.7, 0.72), at(-1.2, 0.72)], color: rgb('#6d808c'), shine: 0.28 })
     heel = [-1.95, faceAt - 0.3, 1.0]
   }
   const hosel: V3 = [heel[0] - 0.35, heel[1] + 0.05, heel[2] + 1.1]
   rod(faces, heel, hosel, 0.32, 0.2, '#b8c6d0')
   const gripAt: V3 = [hands[0] + (hosel[0] - hands[0]) * 0.24, hands[1] + (hosel[1] - hands[1]) * 0.24, hands[2] + (hosel[2] - hands[2]) * 0.24]
-  rod(faces, hosel, gripAt, 0.15, 0.19, '#d5dee5', 0.7)
+  rod(faces, hosel, gripAt, 0.18, 0.22, '#e4edf2', 0.82)
   rod(faces, gripAt, hands, 0.28, 0.32, '#1f2c36', 0.15)
   return faces
 }
