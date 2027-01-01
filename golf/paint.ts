@@ -68,10 +68,10 @@ function inset(c: Context, r: Ring, color: string, width: number) {
 function paintMap(c: Context, m: CourseMap, rand: () => number) {
   const [l, t, r, b] = m.area
   for (const w of m.water) {
-    fillRings(c, [w], '#219eb4', '#447e38', 2.2)
-    inset(c, w, '#24adbb', 9)
-    inset(c, w, '#43c7c3', 4)
-    inset(c, w, '#91e4ca', 1.2)
+    fillRings(c, [w], '#1b8eaa', '#3d6e34', 2.4)
+    inset(c, w, '#176f88', 11)
+    inset(c, w, '#1f97ad', 6)
+    inset(c, w, '#3eb8b4', 2.2)
   }
   fillRings(c, m.fairway, '#82c650', '#65b451', 5)
   if (m.fairway.length) {
@@ -86,17 +86,28 @@ function paintMap(c: Context, m: CourseMap, rand: () => number) {
   fillRings(c, m.green, '#bae66f', '#69b84a', 4.5)
   for (const g of m.green) inset(c, g, '#aadd62', 1)
   fillRings(c, m.tees, '#6fae4c', '#62a648', 2)
-  for (const s of m.sand) {
-    fillRings(c, [s], '#ffeaac', '#659437', 1.3)
-    inset(c, s, '#ffe09a', 3)
-    inset(c, s, '#c3924e', 0.9)
-    c.save()
-    trace(c, [s])
-    c.clip()
-    const [x0, y0, x1, y1] = s.box
-    for (let i = 0; i < 160; i++) oval(c, '#b7773459', x0 + rand() * (x1 - x0), y0 + rand() * (y1 - y0), 0.085)
-    c.restore()
+  for (const s of m.sand) paintBunker(c, s, rand)
+}
+
+function paintBunker(c: Context, s: Ring, rand: () => number) {
+  // A raised lip, a shaded inner edge, and fine rake lines.
+  fillRings(c, [s], '#f3d58a', '#d7b56a', 2.6)
+  inset(c, s, '#c4924a', 1.5)
+  inset(c, s, '#8d6230aa', 0.7)
+  c.save()
+  trace(c, [s])
+  c.clip()
+  const [x0, y0, x1, y1] = s.box
+  c.strokeStyle = '#e7c57a'
+  c.lineWidth = 0.18
+  for (let y = y0; y < y1; y += 0.55) {
+    c.beginPath()
+    c.moveTo(x0, y)
+    for (let x = x0; x <= x1; x += 1.2) c.lineTo(x, y + Math.sin(x * 0.7 + y) * 0.08)
+    c.stroke()
   }
+  for (let i = 0; i < 90; i++) oval(c, '#b7773444', x0 + rand() * (x1 - x0), y0 + rand() * (y1 - y0), 0.07)
+  c.restore()
 }
 
 // A compact rounded tee box with a feathered edge.
@@ -120,6 +131,8 @@ function treeShadow(c: Context, light: Light, x: number, y: number, r: number) {
 }
 
 type Prop = { x: number; y: number; r: number; sprite: HTMLCanvasElement; dark: HTMLCanvasElement; tall: number; tree: boolean }
+export type Bank = Point & { kind: 'reed' | 'rock'; phase: number }
+export type Mark = Point & { kind: 'crater' | 'scuff' }
 
 function surface(c: Context, h: Hole, rand: () => number, width: number, height: number) {
   if (h.map) paintMap(c, h.map, rand)
@@ -218,13 +231,50 @@ export function makeCourse(h: Hole) {
     c.fillStyle = fade
     c.fillRect(left, top, width, height)
   }
-  // Hadedas wander on the fairway.
+  // Hadedas wander on the fairway. A bank bird sits by the water when the hole has some.
   const birds: Point[] = []
   for (let i = 0; i < 400 && birds.length < 3; i++) {
     const p = { x: l + rand() * (r - l), y: 30 + rand() * Math.max(1, h.tee.y - 60) }
     if (lie(h, p) === 'Fairway' && birds.every(q => distance(p, q) > 25)) birds.push(p)
   }
-  return { canvas, props, birds, light, density, left, top, width, height }
+  const banks = bankLife(h, rand)
+  const shore = banks.find(b => b.kind === 'reed')
+  if (shore) birds.push({ x: shore.x + 1.4, y: shore.y + 0.6 })
+  return { canvas, props, birds, banks, light, density, left, top, width, height }
+}
+
+function bankLife(h: Hole, rand: () => number) {
+  const banks: Bank[] = []
+  const rings = h.map ? h.map.water : h.water.map(([x, y, rx, ry, a]) => {
+    const points: number[] = []
+    for (let i = 0; i < 28; i++) {
+      const t = i / 28 * tau
+      points.push(x + Math.cos(t) * rx * Math.cos(a) - Math.sin(t) * ry * Math.sin(a), y + Math.cos(t) * rx * Math.sin(a) + Math.sin(t) * ry * Math.cos(a))
+    }
+    return { points, box: [x - rx, y - ry, x + rx, y + ry] as [number, number, number, number] }
+  })
+  for (const ring of rings) {
+    const pts = ring.points
+    let since = 8
+    for (let i = 0; i < pts.length && banks.length < 22; i += 2) {
+      const a = { x: pts[i], y: pts[i + 1] }
+      const b = { x: pts[(i + 2) % pts.length], y: pts[(i + 3) % pts.length] }
+      const len = distance(a, b) || 1
+      since += len
+      if (since < 7) continue
+      const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      const side = lie(h, { x: mid.x + nx * 1.6, y: mid.y + ny * 1.6 }) !== 'Water' ? 1 : -1
+      const p = { x: mid.x + nx * side * 1.5, y: mid.y + ny * side * 1.5 }
+      const ground = lie(h, p)
+      // Lakes can run far past the hole. Only dress the bank the player can see.
+      if (ground !== 'Rough' && ground !== 'Fairway' && ground !== 'Tee') continue
+      if (p.y < -8 || p.y > h.tee.y + 8 || Math.abs(p.x) > 55) continue
+      since = 0
+      banks.push({ ...p, kind: rand() > 0.72 ? 'rock' : 'reed', phase: rand() * tau })
+    }
+  }
+  return banks
 }
 
 function paintDaily(c: Context, h: Hole, rand: () => number, width: number, height: number) {
@@ -243,21 +293,28 @@ function paintDaily(c: Context, h: Hole, rand: () => number, width: number, heig
   for (let i = -100; i < height; i += 16) c.fillRect(-width, i, width * 2, 8)
   c.restore()
   for (const [x, y, rx, ry, a] of h.sand) {
-    oval(c, '#659437', x, y, rx + 0.65, ry + 0.65, a)
-    oval(c, '#c3924e', x, y, rx, ry, a)
-    oval(c, '#ffe09a', x, y + 0.38, rx - 0.35, ry - 0.55, a)
-    oval(c, '#ffeaac', x, y + 0.5, rx - 1.5, ry - 1.8, a)
+    oval(c, '#d7b56a', x, y, rx + 0.85, ry + 0.85, a)
+    oval(c, '#f3d58a', x, y, rx + 0.35, ry + 0.35, a)
+    oval(c, '#c4924a', x, y, rx, ry, a)
+    oval(c, '#ffe09a', x, y + 0.28, rx - 0.55, ry - 0.7, a)
     c.save()
-    clipOval(c, [x, y, rx, ry, a])
-    for (let i = 0; i < 340; i++) oval(c, '#b7773459', x + (rand() - 0.5) * 30, y + (rand() - 0.5) * 37, 0.085)
+    clipOval(c, [x, y, rx - 0.4, ry - 0.4, a])
+    c.strokeStyle = '#e7c57a'
+    c.lineWidth = 0.16
+    for (let i = -ry; i < ry; i += 0.55) {
+      c.beginPath()
+      c.moveTo(x - rx, y + i)
+      c.lineTo(x + rx, y + i + 0.4)
+      c.stroke()
+    }
+    for (let i = 0; i < 180; i++) oval(c, '#b7773444', x + (rand() - 0.5) * 30, y + (rand() - 0.5) * 37, 0.07)
     c.restore()
   }
   for (const [x, y, rx, ry, a] of h.water) {
-    oval(c, '#447e38', x, y, rx + 1.1, ry + 1.1, a)
-    oval(c, '#91e4ca', x, y, rx, ry, a)
-    oval(c, '#43c7c3', x, y, rx - 0.7, ry - 0.7, a)
-    oval(c, '#24adbb', x, y, rx - 2.4, ry - 2.4, a)
-    oval(c, '#219eb4', x, y, rx - 5.5, ry - 5.5, a)
+    oval(c, '#3d6e34', x, y, rx + 1.1, ry + 1.1, a)
+    oval(c, '#176f88', x, y, rx, ry, a)
+    oval(c, '#1f97ad', x, y, rx - 1.4, ry - 1.4, a)
+    oval(c, '#1b8eaa', x, y, rx - 4.2, ry - 4.2, a)
   }
   oval(c, '#69b84a', 0, 1, 17.4, 14.4, green[4])
   oval(c, '#aadd62', ...green)
@@ -333,6 +390,8 @@ type View = {
   shake: number
   bursts: Burst[]
   birds: Bird[]
+  marks: Mark[]
+  spray: number
   read: Frame[] | null
   drop: number | null
   quality: number
@@ -453,7 +512,7 @@ const markerColors = ['#e8553d', '#f2b51d', '#3aa860', '#2f6fd6']
 export function draw(c: Context, view: View, width: number, height: number) {
   if (!width || !height) return
   const { h, atlas, detail, ball, camera, aim, club, chip, travel, pose, tempo, origin, target, ghost, trail, tracer, time, shake,
-    bursts, birds, read, drop, quality } = view
+    bursts, birds, marks, spray, read, drop, quality } = view
   const light = atlas.light
   const { project, matrix, horizon } = projection(camera, width, height, shake * Math.sin(time * 170), shake * Math.cos(time * 201))
   for (const layer of detail ? [atlas, detail] : [atlas]) {
@@ -479,18 +538,56 @@ export function draw(c: Context, view: View, width: number, height: number) {
   const lakes: Oval[] = h.map
     ? h.map.water.map(({ box: [x0, y0, x1, y1] }) => [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, 0])
     : h.water
-  const shimmer = Math.round(48 * quality)
+  const ripples = Math.max(6, Math.round(18 * quality))
+  const sun = light.sun.x < 0.5 ? -1 : 1
   for (const [n, o] of lakes.entries()) {
-    for (let i = 1; i <= shimmer; i++) {
-      const x = o[0] + Math.sin(23 * i) * o[2] + Math.sin(i + time) * 1.7
-      const y = o[1] + Math.cos(17 * i) * o[3]
+    for (let i = 1; i <= ripples; i++) {
+      const drift = Math.sin(time * 0.7 + i) * 1.4
+      const x = o[0] + Math.sin(19 * i + time * 0.4) * o[2] * 0.72 + drift
+      const y = o[1] + Math.cos(13 * i + time * 0.35) * o[3] * 0.72
       if (h.map ? !within({ x, y }, h.map.water[n]) : !inside({ x, y }, o)) continue
       const p = project({ x, y })
       if (!screen(p)) continue
-      c.globalAlpha = 0.3 + 0.22 * Math.sin(i + time * 2.5)
-      oval(c, '#dffff5', p.x, p.y, p.scale * (0.86 + 0.6 * Math.cos(i + time)), 0.85)
+      c.globalAlpha = 0.18 + 0.16 * Math.sin(i + time * 1.6)
+      c.strokeStyle = '#d7fbff'
+      c.lineWidth = 1.1
+      c.beginPath()
+      c.ellipse(p.x, p.y, Math.max(2, p.scale * (1.1 + 0.3 * Math.sin(time + i))), Math.max(0.6, p.scale * 0.28), 0.2, 0, tau)
+      c.stroke()
+      // Sparkle sits toward the sun.
+      const glint = project({ x: x + sun * 0.8, y: y - 0.4 })
+      c.globalAlpha = 0.25 + 0.35 * Math.max(0, Math.sin(time * 3 + i * 1.7))
+      oval(c, '#f4ffff', glint.x, glint.y, Math.max(0.8, p.scale * 0.18))
     }
     c.globalAlpha = 1
+  }
+  const reeds = quality < 0.55 ? atlas.banks.filter((_, i) => i % 2 === 0) : atlas.banks
+  for (const bank of reeds) {
+    const p = project(bank)
+    if (!screen(p) || p.depth > 160) continue
+    const s = Math.max(8, Math.min(26, p.scale * 1.7))
+    const sway = (wx * 0.05 + Math.sin(time * 2.2 + bank.phase) * 0.12) * (0.5 + breeze * 0.15)
+    if (bank.kind === 'rock') {
+      oval(c, '#7d786c', p.x, p.y - s * 0.12, s * 0.42, s * 0.24)
+      oval(c, '#c4bbaa', p.x - s * 0.1, p.y - s * 0.22, s * 0.22, s * 0.12)
+    } else {
+      c.strokeStyle = '#2f6b32'
+      c.lineWidth = Math.max(1.4, s * 0.09)
+      c.lineCap = 'round'
+      for (const k of [-0.35, 0, 0.4]) {
+        c.beginPath()
+        c.moveTo(p.x + k * s, p.y)
+        c.quadraticCurveTo(p.x + k * s + sway * s, p.y - s * 0.7, p.x + k * s + sway * s * 1.6, p.y - s * (1.1 + (k + 0.4) * 0.3))
+        c.stroke()
+      }
+    }
+  }
+  for (const mark of marks) {
+    const p = project(mark)
+    if (!screen(p)) continue
+    const s = Math.max(5, p.scale * (mark.kind === 'crater' ? 0.85 : 1.1))
+    oval(c, mark.kind === 'crater' ? '#b8884acc' : '#8d6230aa', p.x, p.y, s, s * 0.48)
+    if (mark.kind === 'crater') oval(c, '#6e4a22aa', p.x, p.y + 1, s * 0.5, s * 0.24)
   }
 
   // Atmospheric haze toward the green.
@@ -699,35 +796,35 @@ export function draw(c: Context, view: View, width: number, height: number) {
   }
   for (const burst of bursts) {
     const age = time - burst.time
-    if (age < 0 || age > 1) continue
+    if (age < 0 || age > (burst.type === 'water' ? 1.6 : 1)) continue
     const p = project(burst.at)
     if (p.depth <= 0) continue
     const s = Math.max(6, Math.min(40, p.scale * 1.5))
-    const count = Math.max(4, Math.round(14 * quality))
-    c.globalAlpha = 1 - age
+    const count = Math.max(4, Math.round((burst.type === 'water' ? 16 : 12) * quality))
+    c.globalAlpha = 1 - age / (burst.type === 'water' ? 1.6 : 1)
     if (burst.type === 'water') {
       c.strokeStyle = '#e8ffff'
       c.lineWidth = 2
-      for (const k of [0, 0.25]) {
+      for (const k of [0, 0.18, 0.4]) {
         const a = Math.max(0, age - k)
-        c.beginPath(); c.ellipse(p.x, p.y, s * (0.5 + a * 3), s * (0.2 + a * 1.1), 0, 0, tau); c.stroke()
+        c.beginPath(); c.ellipse(p.x, p.y, s * (0.4 + a * 3.4), s * (0.16 + a * 1.2), 0, 0, tau); c.stroke()
       }
       for (let i = 0; i < count; i++) {
         const a = i / count * tau
-        oval(c, '#dffbff', p.x + Math.cos(a) * s * age * 1.5, p.y - s * 3 * age * (1 - age) * (1 + (i % 3) * 0.4), 2.4)
+        oval(c, i % 2 ? '#ffffff' : '#d7f6ff', p.x + Math.cos(a) * s * age * 1.7, p.y - s * 3.2 * age * (1 - age) * (1 + (i % 3) * 0.35), 2.8)
       }
     } else {
-      const color = burst.type === 'sand' ? '#f3d48e' : '#cfe88a'
-      const spread = burst.type === 'sand' ? 2.2 : 1.2
+      const spread = burst.type === 'sand' ? 2.6 : 1.2
       for (let i = 0; i < count; i++) {
         const a = i / count * tau
-        oval(c, color, p.x + Math.cos(a) * s * age * spread, p.y - s * spread * 1.6 * age * (1 - age) - (i % 2) * 2, burst.type === 'sand' ? 2.6 : 2)
+        const color = burst.type === 'sand' ? (i % 2 ? '#fff6dc' : '#a87438') : '#cfe88a'
+        oval(c, color, p.x + Math.cos(a) * s * age * spread, p.y - s * spread * 1.5 * age * (1 - age) - (i % 2) * 2, burst.type === 'sand' ? 3.1 : 2)
       }
-      if (burst.type !== 'sand') oval(c, '#e9f5c844', p.x, p.y - s * 0.3, s * (0.6 + age), s * (0.3 + age * 0.4))
+      if (burst.type === 'sand') oval(c, '#c4924a88', p.x, p.y, s * (0.5 + age * 0.9), s * (0.22 + age * 0.34))
+      else oval(c, '#e9f5c844', p.x, p.y - s * 0.3, s * (0.6 + age), s * (0.3 + age * 0.4))
     }
     c.globalAlpha = 1
   }
-
   let radius = trail.length ? Math.min(size, Math.max(3.5, ballRadius * enlarge * center.scale)) : Math.min(size * 1.3, ballRadius * enlarge * center.scale)
   const tee = surface === 'Tee' && !trail.length
   const dir = light.sun.x < 0.5 ? 1 : -1
@@ -752,7 +849,33 @@ export function draw(c: Context, view: View, width: number, height: number) {
   const swingX = stance.x - clubSize * 0.72
   if (showClub && travel < -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, pose)
   if (drop === null || drop < 1) drawBall(c, drop === null ? center.x : cup.x, ballY, radius, tee)
+  for (const mark of marks) {
+    if (mark.kind !== 'crater') continue
+    const p = project(mark)
+    if (!screen(p)) continue
+    const s = Math.max(5, p.scale * 0.85)
+    c.strokeStyle = '#6e4a22'
+    c.lineWidth = 1.4
+    c.beginPath()
+    c.ellipse(p.x, p.y + radius * 0.7, s, s * 0.42, 0, 0, tau)
+    c.stroke()
+  }
   if (showClub && travel >= -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, pose)
+  if (spray > 0 && spray < 1) {
+    const p = project(origin)
+    const count = Math.max(8, Math.round(18 * quality))
+    const lead = Math.max(0, -travel) * 36
+    c.globalAlpha = Math.max(0.35, 1 - spray * 0.7)
+    for (let i = 0; i < count; i++) {
+      const a = -0.55 + i / count * 2.5
+      const rise = Math.sin(Math.min(1, spray * 1.35)) * (22 + (i % 5) * 6)
+      oval(c, i % 3 === 0 ? '#8d6230' : i % 3 === 1 ? '#fff8e4' : '#d7a85a',
+        p.x + 10 + lead * 0.55 + Math.cos(a) * 36 * spray + wx * 14 * spray,
+        p.y - 12 - rise + spray * spray * 22,
+        i % 2 ? 4.2 : 3.2)
+    }
+    c.globalAlpha = 1
+  }
   if (tempo !== null) tempoArc(c, Math.min(width - 44, stance.x + 92), stance.y + 6, 30, tempo, time)
 
   const streaks = Math.round((10 + breeze * 4) * quality)
@@ -774,6 +897,18 @@ export function draw(c: Context, view: View, width: number, height: number) {
     const x = (i * 151.3 + time * wx * 22 + width * 9999) % width
     const y = height * 0.3 + (i * 83.1 + time * wy * 22 + height * 9999) % (height * 0.6)
     oval(c, i % 2 ? '#c9d65a' : '#7fb444', x, y + Math.sin(time * 3 + i) * 6, 3.2, 1.6, time * 4 + i)
+  }
+  if (breeze >= 5) {
+    const spots = h.map
+      ? h.map.sand.map(s => ({ x: (s.box[0] + s.box[2]) / 2, y: (s.box[1] + s.box[3]) / 2 }))
+      : h.sand.map(([x, y]) => ({ x, y }))
+    const grains = Math.round(breeze * quality)
+    for (let i = 0; spots.length && i < grains; i++) {
+      const spot = spots[i % spots.length]
+      const at = project({ x: spot.x + Math.sin(i * 2.1) * 3, y: spot.y + Math.cos(i * 1.7) * 2 })
+      if (!screen(at)) continue
+      oval(c, '#f6e7c4', at.x + ((time * wx * 14 + i * 9) % 18), at.y - 3 - (i % 3), 1.3)
+    }
   }
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { X } from 'lucide-react'
 import { distance, lie, type Hole, type Point } from './course'
-import { draw, makeCourse, makeDetail, mapFrame, minimap, type Bird, type Burst } from './paint'
+import { draw, makeCourse, makeDetail, mapFrame, minimap, type Bird, type Burst, type Mark } from './paint'
 import { address, chase } from './camera'
 import { skyline } from './lighting'
 import { fps, heading, metres, swing, range, simulate, turn, type Chip, type Club, type Frame, type Shot, type Swing } from './physics'
@@ -26,7 +26,7 @@ type Props = {
   onFinish: (shot: Shot) => void
 }
 
-type Playback = { shot: Shot; index: number; startTime: number; drive: boolean; power: number; strike: Strike; short: boolean; struck: boolean; whooshed: boolean }
+type Playback = { shot: Shot; index: number; startTime: number; drive: boolean; power: number; strike: Strike; short: boolean; struck: boolean; whooshed: boolean; skip: boolean }
 type Drag = { id: number; x: number; y: number; swing: Swing | null; gesture: Gesture; offset: number }
 
 const travelled = (h: Hole, p: Point) => h.markers ? String(Math.round(distance(h.tee, p))) : metres(p)
@@ -66,6 +66,9 @@ export function Field(props: Props) {
   const big = useRef<HTMLCanvasElement>(null)
   const drag = useRef<Drag | null>(null)
   const flight = useRef<Playback | null>(null)
+  const marksRef = useRef<Mark[]>([])
+  const marksSoon = useRef<Mark | null>(null)
+  const spraySoon = useRef(false)
   const [aim, setAim] = useState<Swing | null>(null)
   const [open, setOpen] = useState(false)
   const [card, setCard] = useState<{ club: Club; strike: Strike; key: number } | null>(null)
@@ -98,6 +101,9 @@ export function Field(props: Props) {
     sky.current!.style.setProperty('--sky', atlas.light.sky[0])
     const birds: Bird[] = atlas.birds.map(b => ({ ...b, flown: null }))
     let bursts: Burst[] = []
+    const marks = marksRef.current
+    marks.length = 0
+    let spray = 0
     let read: { key: number; frames: Frame[]; until: number } | null = null
     let quality = 1, slow = 0, frame = 0
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -170,6 +176,10 @@ export function Field(props: Props) {
             playing.struck = true
             impact(shot.club, playing.strike, drive, muted)
             setCard({ club: shot.club, strike: playing.strike, key: now })
+            if (lie(h, start) === 'Sand') {
+              marksSoon.current = { x: start.x, y: start.y, kind: 'scuff' }
+              spraySoon.current = true
+            }
           }
         }
         shown = 0
@@ -181,6 +191,7 @@ export function Field(props: Props) {
             if (!muted) play(e.type)
             const at = shot.frames[Math.min(e.index, shot.frames.length - 1)]
             if (e.type === 'sand' || e.type === 'water') bursts.push({ at, type: e.type, time })
+            if (e.type === 'sand') marks.push({ ...at, kind: 'crater' })
             else if (e.type === 'bounce' && e === shot.events.find(x => x.type === 'bounce')) {
               const g = lie(h, at)
               if (g === 'Fairway' || g === 'Rough' || g === 'Tee') bursts.push({ at, type: 'grass', time })
@@ -196,6 +207,21 @@ export function Field(props: Props) {
         if (now >= startTime && shot.club !== 'Putter' && elapsed < 1000) tracer = shot.frames.slice(0, index + 1)
         playing.index = index
         ball = shot.frames[index]
+        // A low, fast ball can skip once. The penalty and the drop stay the same.
+        if (playing.skip) {
+          const hit = shot.events.find(e => e.type === 'water')
+          if (hit && index >= hit.index) {
+            const land = shot.frames[Math.min(hit.index, shot.frames.length - 1)]
+            const prev = shot.frames[Math.max(0, hit.index - 4)]
+            const landAt = hit.index / (fps * 2) * 1000
+            const u = Math.min(1, Math.max(0, elapsed - landAt) / 280)
+            ball = {
+              x: land.x + (land.x - prev.x) * u * 1.6,
+              y: land.y + (land.y - prev.y) * u * 1.6,
+              z: Math.sin(u * Math.PI) * 0.65,
+            }
+          }
+        }
         onDistance(travelled(h, ball))
         if (now >= startTime) trail = shot.frames.slice(Math.max(0, index - 18), index + 1)
         if (shot.sunk && elapsed >= length) drop = Math.min(1, (elapsed - length) / 450)
@@ -223,12 +249,15 @@ export function Field(props: Props) {
         const power = Math.min(1, distance(start) * 1.05 / range('Putter', lie(h, start), start))
         read = { key: reading, until: time + 2.5, frames: simulate(h, start, 'Putter', { x: Math.sin(a), y: -Math.cos(a) }, power).frames }
       }
-      bursts = bursts.filter(b => time - b.time < 1)
+      bursts = bursts.filter(b => time - b.time < (b.type === 'water' ? 1.6 : 1))
+      if (spraySoon.current) { spray = 0.01; spraySoon.current = false }
+      else if (spray > 0) spray = Math.min(1.01, spray + dt * 1.55)
+      if (marksSoon.current) { marks.push(marksSoon.current); marksSoon.current = null }
       const horizon = (0.235 + 0.09 * camera.low) * 100
       ground.current!.style.clipPath = `inset(${horizon.toFixed(2)}% 0 0)`
       sky.current!.style.transform = `translateY(${(0.09 * camera.low * height).toFixed(1)}px)`
       const view = { h, atlas, detail, camera, ball, aim, club, chip, travel, origin: start, target: playing ? null : chosen,
-        ghost: playing ? null : ghost, trail, tracer, time, shake, bursts, birds, pose, tempo,
+        ghost: playing ? null : ghost, trail, tracer, time, shake, bursts, birds, marks, spray, pose, tempo,
         read: read && time < read.until && !playing ? read.frames : null, drop, quality }
       draw(c, view, width, height)
       if (frame++ % 3 === 0 || aim) minimap(mini, view)
@@ -284,11 +313,20 @@ export function Field(props: Props) {
     shot.pure = strike.pure
     const drive = club === 'Wood' && shotAim.power >= 0.8
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const water = shot.events.find(e => e.type === 'water')
+    const land = water ? shot.frames[Math.min(water.index, shot.frames.length - 1)] : null
+    const prev = water ? shot.frames[Math.max(0, water.index - 4)] : null
+    const skip = !!(land && prev && prev.z < 2.2 && Math.hypot(land.x - prev.x, land.y - prev.y) > 1.1 && land.z - prev.z > -0.8)
+    spraySoon.current = false
     flight.current = { shot, index: -1, startTime: performance.now() + (still ? 0 : downswing(club)), drive, power: Math.sqrt(shotAim.power),
-      strike, short: !!chip, struck: still, whooshed: still }
+      strike, short: !!chip, struck: still, whooshed: still, skip }
     if (still) {
       impact(club, strike, drive, props.muted)
       setCard({ club, strike, key: performance.now() })
+      if (lie(hole, start) === 'Sand') {
+        marksSoon.current = { x: start.x, y: start.y, kind: 'scuff' }
+        spraySoon.current = true
+      }
     }
     onStrike()
   }

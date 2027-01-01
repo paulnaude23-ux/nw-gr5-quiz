@@ -63,8 +63,8 @@ export function play(effect: Impact | 'strike' | 'click' | 'thud' | 'putt' | 'sq
     case 'putt': tone(870, 320, 0.09, 0.3); break
     case 'bounce': tone(185, 82, 0.09, 0.15); break
     case 'sand':
-      noise(950, 0.3, 0.65)
-      tone(123, 57, 0.13, 0.36)
+      noise(520, 0.22, 0.48)
+      tone(96, 48, 0.16, 0.32)
       break
     case 'tree':
       noise(2400, 0.22, 0.45)
@@ -72,8 +72,9 @@ export function play(effect: Impact | 'strike' | 'click' | 'thud' | 'putt' | 'sq
       break
     case 'out': tone(300, 92, 0.45, 0.19); break
     case 'water':
-      noise(3100, 0.64, 0.52)
-      for (let i = 0; i < 9; i++) tone(250 + (i * 79 % 305), 940, 0.093, 0.1, i * 0.037)
+      noise(2400, 0.42, 0.55)
+      noise(900, 0.28, 0.28)
+      for (let i = 0; i < 7; i++) tone(420 + (i * 67 % 280), 1100, 0.08, 0.09, i * 0.03)
       break
     case 'pin': tone(2490, 2400, 0.33, 0.18); break
     case 'lip': tone(1800, 1500, 0.08, 0.2); tone(1200, 900, 0.1, 0.15, 0.06); break
