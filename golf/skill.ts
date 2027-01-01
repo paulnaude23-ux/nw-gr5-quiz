@@ -6,7 +6,10 @@ export const sweet = { from: 150, to: 350 }
 export const riskyPower = 0.9
 
 // Target upswipe speed for a full swing, in full-swipe lengths per second.
-export const targetSpeed: Record<Club, number> = { Wood: 3.4, Iron: 3, '9 Iron': 2.7, Wedge: 2.2, Putter: 1.3 }
+export const targetSpeed: Record<Club, number> = {
+  Driver: 3.5, '3 Wood': 3.35, '5 Wood': 3.2, '4 Iron': 3.1, '5 Iron': 3, '6 Iron': 2.9,
+  '7 Iron': 2.8, '8 Iron': 2.7, '9 Iron': 2.6, PW: 2.4, SW: 2.2, LW: 2.05, Putter: 1.3,
+}
 
 export type Sample = Point & { t: number }
 export type Gesture = {

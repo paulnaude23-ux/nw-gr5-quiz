@@ -1,4 +1,4 @@
-import type { Club } from './physics'
+import { clubs, type Club } from './physics'
 
 type Context = CanvasRenderingContext2D
 
@@ -207,7 +207,7 @@ const hands: V3 = [-5.4, -1.3, 11]
 function clubModel(name: Club): Face[] {
   const faces: Face[] = []
   let heel: V3
-  if (name === 'Wood') {
+  if (clubs[name].wood) {
     // Rounded driver head: flat face toward the target, crown bulging back.
     const rings: V3[][] = []
     for (let k = 0; k <= 9; k++) {
@@ -235,8 +235,8 @@ function clubModel(name: Club): Face[] {
     faces.push({ points: [[-0.12, faceAt - 0.05, 1.07], [0.12, faceAt - 0.05, 1.07], [0.12, faceAt - 1.15, 1.07], [-0.12, faceAt - 1.15, 1.07]], color: rgb('#e55b36'), shine: 0 })
     heel = [-1.85, faceAt - 0.45, 1.05]
   } else {
-    const loft = name === 'Wedge' ? 1.25 : name === '9 Iron' ? 0.95 : 0.6
-    const tall = name === 'Wedge' ? 2.15 : name === '9 Iron' ? 2 : 1.8
+    const loft = 0.35 + clubs[name].loft / 48
+    const tall = 1.7 + clubs[name].loft / 55
     // Blade sections from heel to toe; the face leans back with loft.
     const lean = (u: number) => faceAt - loft * u / tall
     const backAt = (u: number, top: number) => {
@@ -286,7 +286,7 @@ const smooth = (v: number) => { const t = Math.max(0, Math.min(1, v)); return t 
 
 // One swing angle drives the club. 0 is address, positive is the backswing
 // toward the camera, negative is the follow-through toward the target.
-const reach: Record<Club, number> = { Wood: 1, Iron: 0.92, '9 Iron': 0.86, Wedge: 0.68, Putter: 1 }
+const reach = (name: Club) => name === 'Putter' ? 1 : 0.62 + clubs[name].range / 620
 const axis = unit([-0.8, -0.5, -0.3])
 const pivot: V3 = [hands[0] - 0.6, hands[1], hands[2] + 1.6]
 
@@ -297,7 +297,7 @@ function swung(p: V3, name: Club, travel: number, lag = 0, short = false): V3 {
     const top: V3 = [hands[0], hands[1], hands[2] + 3]
     return around(p, top, [-1, 0, 0], t * 0.42)
   }
-  const k = reach[name] * (short ? 0.62 : 1)
+  const k = reach(name) * (short ? 0.62 : 1)
   const angle = (t >= 0 ? t * 1.9 : t * 1.95) * k
   // The grip hinges on the way back, holds into the downswing and releases through impact.
   const hinge = (smooth(t / 0.8) * 0.45 + lag * smooth(t / 0.5) * 0.3 - smooth(-t / 0.9) * 0.5) * k
