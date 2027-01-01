@@ -5,11 +5,15 @@ import {
   HueSaturationEffect, NormalPass, RenderPass, SSAOEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect,
 } from 'postprocessing'
 import { lie, treesOf, type Hole, type Point } from './course.ts'
-import { isWood, range, simulate, type Chip, type Club, type Frame, type Swing } from './physics.ts'
+import { range, simulate, type Chip, type Club, type Frame, type Swing } from './physics.ts'
 import type { Camera } from './camera.ts'
 import type { Burst, Mark } from './paint.ts'
 import { budget, type Quality } from './quality.ts'
-import { courseBounds, terrainHeight } from './terrain.ts'
+import { courseBounds, sandGap, terrainHeight } from './terrain.ts'
+import {
+  bindAtlasesWhenReady, buildCover, loadSurfaceAtlases, makeBunkerPatches, makeGrass, makeMineDump, placeGrass,
+  setWaterSky, swayGrass, terrainMaterial, tickWater, waterMaterial,
+} from './surfaces.ts'
 
 export type CourseView = {
   ball: Frame
@@ -45,11 +49,11 @@ export function createCourseWorld(canvas: HTMLCanvasElement, hole: Hole, quality
 
   const scene = new THREE.Scene()
   scene.background = new THREE.Color('#8eb7d4')
-  scene.fog = new THREE.Fog('#c9d5c4', 90, 420)
+  scene.fog = new THREE.Fog('#c5d2c0', 460, 1240)
 
-  const camera = new THREE.PerspectiveCamera(48, 1, 0.08, 700)
-  const hemi = new THREE.HemisphereLight('#d7ecff', '#3d5a32', 0.38)
-  const sun = new THREE.DirectionalLight('#ffe1b0', 2.9)
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.08, 1400)
+  const hemi = new THREE.HemisphereLight('#d7ecff', '#3d5a32', 0.3)
+  const sun = new THREE.DirectionalLight('#fff1d4', 2.4)
   sun.castShadow = budget(quality).shadows
   sun.shadow.mapSize.set(budget(quality).shadowSize, budget(quality).shadowSize)
   sun.shadow.camera.near = 1
@@ -65,9 +69,27 @@ export function createCourseWorld(canvas: HTMLCanvasElement, hole: Hole, quality
   sun.shadow.intensity = 0.85
   scene.add(hemi, sun, sun.target)
 
-  const ground = makeTerrain(hole, quality)
+  const cover = buildCover(hole, budget(quality).cover)
+  const ground = makeTerrain(hole, quality, cover)
   scene.add(ground.mesh)
-  const water = makeWater(hole)
+  const bunkers = makeBunkerPatches(hole, ground.material, quality)
+  if (bunkers) scene.add(bunkers)
+  loadSurfaceAtlases(import.meta.env.BASE_URL, atlases => {
+    if (disposed) return
+    const aniso = quality === 'high' ? 4 : quality === 'medium' ? 2 : 1
+    for (const maps of [atlases.diff, atlases.nor, atlases.rough]) {
+      for (const texture of maps) {
+        texture.anisotropy = aniso
+        texture.needsUpdate = true
+      }
+    }
+    bindAtlasesWhenReady(ground.material, atlases)
+  })
+  const grass = makeGrass(hole, quality)
+  scene.add(grass)
+  const dump = makeMineDump(hole)
+  if (dump) scene.add(dump)
+  const water = makeWater(hole, cover)
   if (water) scene.add(water)
   const trees = makeTrees(hole, quality)
   scene.add(trees)
@@ -92,8 +114,6 @@ export function createCourseWorld(canvas: HTMLCanvasElement, hole: Hole, quality
   )
   tee.castShadow = true
   scene.add(tee)
-  let club = makeClub('7 Iron')
-  scene.add(club)
   const guide = new THREE.Line(
     new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({ color: '#fff6d2', transparent: true, opacity: 0.85 }),
@@ -122,6 +142,7 @@ export function createCourseWorld(canvas: HTMLCanvasElement, hole: Hole, quality
   let depth: DepthOfFieldEffect | null = null
   let width = 1, height = 1
   let disposed = false
+  let skyMap: THREE.Texture | null = null
 
   const sky = new RGBELoader().load(`${import.meta.env.BASE_URL}sky.hdr`, texture => {
     if (disposed) { texture.dispose(); return }
@@ -130,9 +151,12 @@ export function createCourseWorld(canvas: HTMLCanvasElement, hole: Hole, quality
     const env = pmrem.fromEquirectangular(texture).texture
     scene.environment = env
     scene.background = env
-    scene.environmentIntensity = 0.62
+    scene.environmentIntensity = 0.46
     scene.backgroundIntensity = 0.92
-    texture.dispose()
+    skyMap = texture
+    water?.traverse(node => {
+      if (node instanceof THREE.Mesh) setWaterSky(node.material as THREE.Material, texture)
+    })
     pmrem.dispose()
   })
   void sky
@@ -154,12 +178,13 @@ export function createCourseWorld(canvas: HTMLCanvasElement, hole: Hole, quality
       const normals = new NormalPass(scene, camera, { resolutionScale: 0.5 })
       composer.addPass(normals)
       const ssao = new SSAOEffect(camera, normals.texture, {
-        samples: 9, rings: 4, intensity: 0.55, radius: 0.12, luminanceInfluence: 0.6, resolutionScale: 0.5,
+        samples: 9, rings: 4, intensity: 0.32, radius: 0.08, luminanceInfluence: 0.7, resolutionScale: 0.5,
       })
       const bloom = new BloomEffect({ intensity: 0.16, luminanceThreshold: 0.86, luminanceSmoothing: 0.22, mipmapBlur: true })
-      depth = new DepthOfFieldEffect(camera, { focusDistance: 8, focusRange: 36, bokehScale: 0.7, resolutionScale: 0.5 })
-      const grade = new HueSaturationEffect({ hue: 0.015, saturation: 0.08 })
-      const contrast = new BrightnessContrastEffect({ brightness: 0.01, contrast: 0.04 })
+      // Keep the mine dump sharp enough that its sand and terraces stay readable.
+      depth = new DepthOfFieldEffect(camera, { focusDistance: 10, focusRange: 220, bokehScale: 0.12, resolutionScale: 0.5 })
+      const grade = new HueSaturationEffect({ hue: 0.0, saturation: 0.02 })
+      const contrast = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.08 })
       const vignette = new VignetteEffect({ darkness: 0.32, offset: 0.28 })
       const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC })
       composer.addPass(new EffectPass(camera, ssao, bloom, depth, grade, contrast, vignette, tone))
@@ -214,37 +239,11 @@ export function createCourseWorld(canvas: HTMLCanvasElement, hole: Hole, quality
     const cloth = flag.getObjectByName('cloth')
     if (cloth) cloth.rotation.y = Math.sin(view.time * 2.2) * 0.18
 
-    if (view.club && club.userData.club !== view.club) {
-      scene.remove(club)
-      disposeTree(club)
-      club = makeClub(view.club)
-      scene.add(club)
-    }
-    const show = !!view.club && view.pose.alpha > 0.02 && view.trail.length === 0
-    club.visible = show
-    if (show && view.club) {
-      const yaw = view.camera.yaw
-      const sin = Math.sin(yaw), cos = Math.cos(yaw)
-      club.position.set(
-        view.origin.x - cos * 0.28 - sin * 0.04,
-        terrainHeight(hole, view.origin.x, view.origin.y) + 0.02,
-        -(view.origin.y - sin * 0.28 + cos * 0.04),
-      )
-      club.rotation.set(0, -yaw, 0)
-      const swing = club.getObjectByName('swing')
-      if (swing) {
-        const back = Math.max(0, view.travel)
-        const through = Math.max(0, -view.travel)
-        swing.rotation.z = -0.35 - back * 1.55 + through * 1.7
-        swing.rotation.x = view.pose.lag * 0.18
-      }
-      club.traverse(node => {
-        if (node instanceof THREE.Mesh) {
-          const material = node.material
-          if (material instanceof THREE.MeshStandardMaterial) material.opacity = view.pose.alpha
-        }
-      })
-    }
+    placeGrass(grass, hole, view.camera.x, view.camera.y, view.ball.x, view.ball.y)
+    swayGrass(grass, view.time)
+    if (water) water.traverse(node => {
+      if (node instanceof THREE.Mesh) tickWater(node.material as THREE.Material, view.time)
+    })
 
     sun.target.position.set(view.ball.x, groundZ, -view.ball.y)
     sun.position.set(view.ball.x - 28, groundZ + 42, -view.ball.y + 18)
@@ -280,12 +279,28 @@ export function createCourseWorld(canvas: HTMLCanvasElement, hole: Hole, quality
         else material.dispose()
       }
     })
-    ground.texture.dispose()
+    cover.splatA.dispose()
+    cover.splatB.dispose()
+    cover.direction.dispose()
+    cover.shore.dispose()
     scene.environment?.dispose()
+    skyMap?.dispose()
+  }
+
+  function project(x: number, y: number, lift = 0) {
+    const point = new THREE.Vector3(x, terrainHeight(hole, x, y) + lift, -y)
+    const dist = point.distanceTo(camera.position)
+    point.project(camera)
+    return {
+      x: (point.x * 0.5 + 0.5) * width,
+      y: (-point.y * 0.5 + 0.5) * height,
+      depth: point.z,
+      scale: height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.max(0.2, dist)),
+    }
   }
 
   applyQuality(quality)
-  return { resize, frame, dispose, setQuality: applyQuality }
+  return { resize, frame, dispose, setQuality: applyQuality, project }
 }
 
 function liftPoint(hole: Hole, p: Frame) {
@@ -319,7 +334,7 @@ function aimPoints(hole: Hole, view: CourseView) {
   return []
 }
 
-function makeTerrain(hole: Hole, quality: Quality) {
+function makeTerrain(hole: Hole, quality: Quality, cover: ReturnType<typeof buildCover>) {
   const spec = budget(quality)
   const box = courseBounds(hole)
   const width = box.right - box.left
@@ -343,7 +358,17 @@ function makeTerrain(hole: Hole, quality: Quality) {
       const b = a + 1
       const c = a + cols + 1
       const d = c + 1
-      indices.push(a, b, c, b, d, c)
+      // Drop coarse faces across the bowl and raised lip. A low-quality triangle is
+      // about 2.3 m across, and the finer patch covers past that reach.
+      const hits = (c0: number, r0: number, c1: number, r1: number, c2: number, r2: number) => {
+        const samples = [[c0, r0], [c1, r1], [c2, r2], [(c0 + c1 + c2) / 3, (r0 + r1 + r2) / 3]]
+        return samples.some(([sampleCol, sampleRow]) => sandGap(hole, {
+          x: box.left + width * sampleCol / cols,
+          y: box.top + depth * sampleRow / rows,
+        }) < 5.2)
+      }
+      if (!hits(col, row, col + 1, row, col, row + 1)) indices.push(a, b, c)
+      if (!hits(col + 1, row, col + 1, row + 1, col, row + 1)) indices.push(b, d, c)
     }
   }
   const geometry = new THREE.BufferGeometry()
@@ -351,115 +376,24 @@ function makeTerrain(hole: Hole, quality: Quality) {
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  const texture = paintGround(hole, box, spec.texture)
-  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.92, metalness: 0 })
+  const material = terrainMaterial(cover)
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.castShadow = true
-  return { mesh, texture }
+  return { mesh, material }
 }
 
-function paintGround(hole: Hole, box: ReturnType<typeof courseBounds>, size: number) {
-  const canvas = document.createElement('canvas')
-  const width = box.right - box.left
-  const depth = box.bottom - box.top
-  canvas.width = size
-  canvas.height = Math.max(64, Math.round(size * depth / width))
-  const c = canvas.getContext('2d')!
-  const sx = canvas.width / width
-  const sy = canvas.height / depth
-  const X = (x: number) => (x - box.left) * sx
-  const Y = (y: number) => (y - box.top) * sy
-  c.fillStyle = '#3d6234'
-  c.fillRect(0, 0, canvas.width, canvas.height)
-  const ring = (points: number[], fill: string) => {
-    c.fillStyle = fill
-    c.beginPath()
-    for (let i = 0; i < points.length; i += 2) {
-      const x = X(points[i]), y = Y(points[i + 1])
-      if (i === 0) c.moveTo(x, y)
-      else c.lineTo(x, y)
-    }
-    c.closePath()
-    c.fill()
-  }
-  const oval = (x: number, y: number, rx: number, ry: number, angle: number, fill: string) => {
-    c.fillStyle = fill
-    c.beginPath()
-    c.ellipse(X(x), Y(y), rx * sx, ry * sy, angle, 0, Math.PI * 2)
-    c.fill()
-  }
-  if (hole.map) {
-    for (const shape of hole.map.fairway) ring(shape.points, '#5f8f42')
-    for (const shape of hole.map.tees) ring(shape.points, '#6a9a48')
-    for (const shape of hole.map.green) ring(shape.points, '#74a84c')
-    for (const shape of hole.map.sand) ring(shape.points, '#dcc492')
-    for (const shape of hole.map.water) ring(shape.points, '#1d6278')
-    c.save()
-    c.beginPath()
-    for (const shape of hole.map.fairway) {
-      for (let i = 0; i < shape.points.length; i += 2) {
-        const x = X(shape.points[i]), y = Y(shape.points[i + 1])
-        if (i === 0) c.moveTo(x, y)
-        else c.lineTo(x, y)
-      }
-      c.closePath()
-    }
-    c.clip()
-    c.fillStyle = '#ffffff14'
-    for (let y = box.top; y < box.bottom; y += 8) c.fillRect(0, Y(y), canvas.width, 3.2 * sy)
-    c.restore()
-  } else {
-    for (const [x, y, r] of hole.fairway) {
-      c.fillStyle = '#5f8f42'
-      c.beginPath()
-      c.arc(X(x), Y(y), r * sx, 0, Math.PI * 2)
-      c.fill()
-    }
-    oval(hole.tee.x, hole.tee.y, 7, 4, 0, '#6a9a48')
-    oval(0, 1, 15, 12, -0.25, '#74a84c')
-    for (const sand of hole.sand) oval(sand[0], sand[1], sand[2], sand[3], sand[4], '#dcc492')
-    for (const water of hole.water) oval(water[0], water[1], water[2], water[3], water[4], '#1d6278')
-  }
-  const image = c.getImageData(0, 0, canvas.width, canvas.height)
-  const data = image.data
-  for (let py = 0; py < canvas.height; py++) {
-    for (let px = 0; px < canvas.width; px++) {
-      const i = (py * canvas.width + px) * 4
-      const n = hash(px, py) + Math.sin(px * 0.7 + py * 0.35) * 5
-      data[i] = clamp(data[i] + n)
-      data[i + 1] = clamp(data[i + 1] + n)
-      data[i + 2] = clamp(data[i + 2] + n * 0.45)
-    }
-  }
-  c.putImageData(image, 0, 0)
-  const texture = new THREE.CanvasTexture(canvas)
-  texture.colorSpace = THREE.SRGBColorSpace
-  texture.anisotropy = 4
-  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
-  return texture
-}
-
-function makeWater(hole: Hole) {
+function makeWater(hole: Hole, cover: ReturnType<typeof buildCover>) {
   const rings = hole.map?.water ?? []
   const group = new THREE.Group()
-  const material = new THREE.MeshStandardMaterial({
-    color: '#1c6d86', roughness: 0.08, metalness: 0.04, transparent: true, opacity: 0.86,
-  })
+  const material = waterMaterial(cover)
   if (rings.length) {
     for (const ring of rings) {
-      const shape = new THREE.Shape()
-      for (let i = 0; i < ring.points.length; i += 2) {
-        const x = ring.points[i], y = -ring.points[i + 1]
-        if (i === 0) shape.moveTo(x, y)
-        else shape.lineTo(x, y)
-      }
-      const geometry = new THREE.ShapeGeometry(shape)
-      geometry.rotateX(Math.PI / 2)
+      const geometry = waterGeometry(ring.points)
       const mesh = new THREE.Mesh(geometry, material)
-      const mid = ringCenter(ring.points)
-      mesh.position.y = terrainHeight(hole, mid.x, mid.y) + 0.16
-      mesh.receiveShadow = true
+      // Sit the surface just under the bank so the shoreline meets the grass.
+      mesh.position.y = waterLevel(hole, ring.points)
+      mesh.receiveShadow = false
       group.add(mesh)
     }
   } else {
@@ -467,8 +401,8 @@ function makeWater(hole: Hole) {
       const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 28), material)
       mesh.scale.set(rx, ry, 1)
       mesh.rotation.set(-Math.PI / 2, 0, angle)
-      mesh.position.set(x, terrainHeight(hole, x, y) + 0.12, -y)
-      mesh.receiveShadow = true
+      mesh.position.set(x, terrainHeight(hole, x, y) + 0.22, -y)
+      mesh.receiveShadow = false
       group.add(mesh)
     }
   }
@@ -479,6 +413,73 @@ function ringCenter(points: number[]) {
   let x = 0, y = 0, n = 0
   for (let i = 0; i < points.length; i += 2) { x += points[i]; y += points[i + 1]; n++ }
   return { x: x / Math.max(1, n), y: y / Math.max(1, n) }
+}
+
+// ShapeGeometry faces +Z. After laying it flat, that normal points down and the
+// pond is culled from the playing camera. Reverse the winding so the surface faces up.
+function waterGeometry(points: number[]) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+  for (let i = 0; i < points.length; i += 2) {
+    minX = Math.min(minX, points[i]); maxX = Math.max(maxX, points[i])
+    minY = Math.min(minY, points[i + 1]); maxY = Math.max(maxY, points[i + 1])
+  }
+  const step = 0.1
+  const cols = Math.max(2, Math.ceil((maxX - minX) / step))
+  const rows = Math.max(2, Math.ceil((maxY - minY) / step))
+  const inside = (x: number, y: number) => {
+    let hit = false
+    for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
+      const xi = points[i], yi = points[i + 1], xj = points[j], yj = points[j + 1]
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-6) + xi) hit = !hit
+    }
+    return hit
+  }
+  const positions: number[] = []
+  const indices: number[] = []
+  const id = new Int32Array((cols + 1) * (rows + 1)).fill(-1)
+  const vertex = (col: number, row: number) => {
+    const slot = row * (cols + 1) + col
+    if (id[slot] >= 0) return id[slot]
+    const x = minX + (maxX - minX) * col / cols
+    const y = minY + (maxY - minY) * row / rows
+    id[slot] = positions.length / 3
+    positions.push(x, 0, -y)
+    return id[slot]
+  }
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const x0 = minX + (maxX - minX) * col / cols
+      const x1 = minX + (maxX - minX) * (col + 1) / cols
+      const y0 = minY + (maxY - minY) * row / rows
+      const y1 = minY + (maxY - minY) * (row + 1) / rows
+      const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5
+      const corners = Number(inside(x0, y0)) + Number(inside(x1, y0)) + Number(inside(x0, y1)) + Number(inside(x1, y1))
+      const near = inside(cx, cy) || corners >= 1
+        || inside(cx + 0.85, cy) || inside(cx - 0.85, cy) || inside(cx, cy + 0.85) || inside(cx, cy - 0.85)
+      if (!near) continue
+      const a = vertex(col, row), b = vertex(col + 1, row), c = vertex(col, row + 1), d = vertex(col + 1, row + 1)
+      indices.push(a, b, c, b, d, c)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+function waterLevel(hole: Hole, points: number[]) {
+  const mid = ringCenter(points)
+  const bed = terrainHeight(hole, mid.x, mid.y)
+  let bank = Infinity
+  for (let i = 0; i < points.length; i += 4) {
+    const x = points[i], y = points[i + 1]
+    const dx = x - mid.x, dy = y - mid.y
+    const len = Math.hypot(dx, dy) || 1
+    bank = Math.min(bank, terrainHeight(hole, x + dx / len * 1.15, y + dy / len * 1.15))
+  }
+  if (!Number.isFinite(bank)) bank = bed + 0.32
+  return Math.max(bed + 0.06, bank - 0.02)
 }
 
 function makeTrees(hole: Hole, quality: Quality) {
@@ -590,44 +591,6 @@ function makeFlag() {
   return group
 }
 
-function makeClub(club: Club) {
-  const group = new THREE.Group()
-  group.userData.club = club
-  const swing = new THREE.Group()
-  swing.name = 'swing'
-  const wood = isWood(club)
-  const putter = club === 'Putter'
-  const length = putter ? 0.86 : wood ? 1.12 : 0.96
-  const shaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.012, 0.016, length, 8),
-    new THREE.MeshStandardMaterial({ color: '#c5ced4', roughness: 0.28, metalness: 0.85, transparent: true }),
-  )
-  shaft.position.y = length * 0.52
-  const grip = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.022, 0.018, length * 0.28, 8),
-    new THREE.MeshStandardMaterial({ color: '#1c1c1c', roughness: 0.7, metalness: 0, transparent: true }),
-  )
-  grip.position.y = length * 0.92
-  const head = new THREE.Mesh(
-    putter ? new THREE.BoxGeometry(0.11, 0.028, 0.07) : wood ? new THREE.SphereGeometry(0.055, 12, 10) : new THREE.BoxGeometry(0.07, 0.028, 0.09),
-    new THREE.MeshStandardMaterial({
-      color: wood ? '#2c241c' : putter ? '#d5dde2' : '#b7c2c8',
-      roughness: wood ? 0.42 : 0.22,
-      metalness: wood ? 0.15 : 0.78,
-      transparent: true,
-    }),
-  )
-  if (wood)     head.scale.set(1.45, 0.9, 1.15)
-  else head.scale.set(1.35, 1.2, 1.25)
-  head.position.set(0.05, 0.03, 0.03)
-  head.castShadow = shaft.castShadow = grip.castShadow = true
-  swing.add(shaft, grip, head)
-  swing.position.set(0.02, 0.02, 0)
-  group.add(swing)
-  group.scale.setScalar(1.35)
-  return group
-}
-
 function makeSpray() {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(48 * 3), 3))
@@ -668,22 +631,3 @@ function updateSpray(points: THREE.Points, hole: Hole, view: CourseView) {
   points.visible = n > 0
 }
 
-function disposeTree(root: THREE.Object3D) {
-  root.traverse(node => {
-    if (node instanceof THREE.Mesh) {
-      node.geometry.dispose()
-      const material = node.material
-      if (Array.isArray(material)) material.forEach(m => m.dispose())
-      else material.dispose()
-    }
-  })
-}
-
-function hash(x: number, y: number) {
-  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453
-  return (n - Math.floor(n) - 0.5) * 14
-}
-
-function clamp(v: number) {
-  return Math.max(0, Math.min(255, v))
-}
