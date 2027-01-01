@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { X } from 'lucide-react'
 import { distance, lie, type Hole, type Point } from './course'
-import { draw, makeCourse, makeDetail, mapFrame, minimap, type Bird, type Burst, type Mark } from './paint'
+import { makeCourse, mapFrame, minimap, type Burst, type Mark } from './paint'
 import { address, chase } from './camera'
+import { createCourseWorld } from './world'
+import { clearOverlay, drawTempo } from './overlay'
+import type { Quality } from './quality'
 import { along, flyCamera, flyDuration, flyEase, holePath, swingPath, type Flyover } from './flyover'
-import { skyline } from './lighting'
 import { fps, heading, isWood, metres, swing, range, simulate, turn, type Chip, type Club, type Frame, type Shot, type Swing } from './physics'
 import { assess, gesture, held, read as readSwing, riskyPower, track, type Gesture, type Strike } from './skill'
 import { play, unlock } from './sound'
@@ -28,6 +30,7 @@ type Props = {
   onStrike: () => void
   onFinish: (shot: Shot) => void
   onFlyoverEnd: () => void
+  quality: Quality
 }
 
 type Playback = { shot: Shot; index: number; startTime: number; drive: boolean; power: number; strike: Strike; short: boolean; struck: boolean; whooshed: boolean; skip: boolean }
@@ -64,8 +67,7 @@ const follow = (club: Club) => club === 'Putter' ? 260 : 420
 
 export function Field(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const ground = useRef<HTMLDivElement>(null)
-  const sky = useRef<HTMLCanvasElement>(null)
+  const overlay = useRef<HTMLCanvasElement>(null)
   const map = useRef<HTMLCanvasElement>(null)
   const big = useRef<HTMLCanvasElement>(null)
   const drag = useRef<Drag | null>(null)
@@ -94,16 +96,11 @@ export function Field(props: Props) {
   useEffect(() => {
     const { hole: h } = props
     const field = canvas.current!
-    const c = field.getContext('2d')!
+    const hud = overlay.current!
+    const ink = hud.getContext('2d')!
     const mini = map.current!.getContext('2d')!
     const atlas = makeCourse(h)
-    ground.current!.append(atlas.canvas)
-    const patch = document.createElement('canvas')
-    let detail: ReturnType<typeof makeDetail> | null = null
-    let detailAt: Point | null = null
-    ground.current!.append(patch)
-    sky.current!.style.setProperty('--sky', atlas.light.sky[0])
-    const birds: Bird[] = atlas.birds.map(b => ({ ...b, flown: null }))
+    const world = createCourseWorld(field, h, latest.current.quality)
     let bursts: Burst[] = []
     const marks = marksRef.current
     marks.length = 0
@@ -122,10 +119,10 @@ export function Field(props: Props) {
       width = field.clientWidth
       height = field.clientHeight
       const dpr = Math.min(1.5, devicePixelRatio)
-      field.width = width * dpr
-      field.height = height * dpr
-      c.setTransform(dpr, 0, 0, dpr, 0, 0)
-      skyline(sky.current!, h)
+      hud.width = width * dpr
+      hud.height = height * dpr
+      ink.setTransform(dpr, 0, 0, dpr, 0, 0)
+      world.resize(width, height)
     }
     function animate(now: number) {
       const gap = now - last
@@ -202,12 +199,6 @@ export function Field(props: Props) {
               const g = lie(h, at)
               if (g === 'Fairway' || g === 'Rough' || g === 'Tee') bursts.push({ at, type: 'grass', time })
             }
-            if (e.type === 'bounce' || e.type === 'sand') for (const bird of birds) {
-              if (bird.flown === null && distance(bird, at) < 18) {
-                bird.flown = time
-                if (!muted) play('squawk')
-              }
-            }
           }
         }
         if (now >= startTime && shot.club !== 'Putter' && shot.frames[index].z > 0.25) tracer = shot.frames.slice(0, index + 1)
@@ -261,10 +252,6 @@ export function Field(props: Props) {
         target.back = Math.max(target.back, 22 + ball.z * 1.6)
       }
       chase(camera, target, flying || reduced || aim ? 1 : 1 - Math.exp(-dt * 8))
-      if (detailAt !== start) {
-        detail = makeDetail(h, atlas, start, patch)
-        detailAt = start
-      }
       if (reading && read?.key !== reading) {
         const a = heading(start)
         const power = Math.min(1, distance(start) * 1.05 / range('Putter', lie(h, start), start))
@@ -274,18 +261,16 @@ export function Field(props: Props) {
       if (spraySoon.current) { spray = 0.01; spraySoon.current = false }
       else if (spray > 0) spray = Math.min(1.01, spray + dt * 1.55)
       if (marksSoon.current) { marks.push(marksSoon.current); marksSoon.current = null }
-      const horizon = (0.30 + 0.08 * camera.low) * 100
-      ground.current!.style.clipPath = `inset(${horizon.toFixed(2)}% 0 0)`
-      const skyHeight = `${(horizon + 0.4).toFixed(2)}%`
-      if (sky.current!.style.height !== skyHeight) {
-        sky.current!.style.height = skyHeight
-        skyline(sky.current!, h)
-      }
-      sky.current!.style.transform = `translateY(${(0.09 * camera.low * height).toFixed(1)}px)`
-      const view = { h, atlas, detail, camera, ball, aim, club, chip, travel, origin: start, target: playing ? null : chosen,
-        ghost: playing || flying ? null : ghost, trail, tracer: flying?.kind === 'swing' ? flying.path : tracer, time, shake, bursts, birds, marks, spray, pose: flying ? { ...pose, alpha: 0 } : pose, tempo: flying ? null : tempo,
-        read: read && time < read.until && !playing ? read.frames : null, drop, quality }
-      draw(c, view, width, height)
+      const poseNow = flying ? { ...pose, alpha: 0 } : pose
+      const readNow = read && time < read.until && !playing ? read.frames : null
+      const view = { h, atlas, detail: null, camera, ball, aim, club, chip, travel, origin: start, target: playing ? null : chosen,
+        ghost: playing || flying ? null : ghost, trail, tracer: flying?.kind === 'swing' ? flying.path : tracer, time, shake, bursts, birds: [], marks, spray, pose: poseNow, tempo: flying ? null : tempo,
+        read: readNow, drop, quality }
+      world.frame({ ball, camera, aim, club, chip, travel, pose: poseNow, origin: start, target: playing ? null : chosen,
+        ghost: playing || flying ? null : ghost, trail, tracer: flying?.kind === 'swing' ? flying.path : tracer, time, shake, bursts, marks, spray,
+        read: readNow, drop })
+      clearOverlay(ink, width, height)
+      if (tempo !== null && !flying) drawTempo(ink, Math.min(width - 44, width * 0.62), height * 0.62, 30, tempo, time)
       if (frame++ % 3 === 0 || aim) minimap(mini, view)
       const large = big.current?.getContext('2d')
       if (large) minimap(large, view, true)
@@ -302,12 +287,11 @@ export function Field(props: Props) {
     return () => {
       field.removeEventListener('touchmove', hold)
       cancelAnimationFrame(request)
-      atlas.canvas.remove()
-      patch.remove()
+      world.dispose()
       observer.disconnect()
       window.removeEventListener('blur', cancel)
     }
-  }, [props.hole])
+  }, [props.hole, props.quality])
 
   function begin(e: PointerEvent<HTMLCanvasElement>) {
     if (props.flyover) { props.onFlyoverEnd(); return }
@@ -368,12 +352,11 @@ export function Field(props: Props) {
   }
   const carry = aim && props.club ? range(props.club, lie(props.hole, props.start), props.start, props.chip) * aim.power : 0
   return <>
-    <canvas className="sky" ref={sky} aria-hidden="true" />
-    <div className="ground" ref={ground} aria-hidden="true" />
     <canvas className="field" ref={canvas} aria-label="Choose a club. Swipe down to set power and back up to strike."
       onContextMenu={e => e.preventDefault()} onPointerDown={begin}
       onPointerMove={e => update(e, false)} onPointerUp={e => update(e, true)}
       onPointerCancel={cancel} onLostPointerCapture={cancel} />
+    <canvas className="overlay" ref={overlay} aria-hidden="true" />
     <button className={aim && !props.hole.markers ? 'map aiming' : 'map'} aria-label="Open course map" disabled={props.blocked}
       onClick={() => setOpen(true)}>
       <canvas width="288" height="448" ref={map} />

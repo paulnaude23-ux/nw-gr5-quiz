@@ -14,7 +14,11 @@ first 70% of a perfect, windless flight. Wind moves the ball only while it is ai
 longer shot drifts more. **Flyover** previews the hole from the ball to the green, or flies the
 planned swing with the selected club. Tap the course to skip it. Tap the minimap to open the course
 map and choose an aim point. The camera sits behind the ball and faces the cup, or the
-fairway ahead on long holes.
+fairway ahead on long holes. The course is drawn in 3D with a perspective camera.
+Hole files have no surveyed elevation grid, so the terrain mesh follows the hole
+layout and the green slope the putt already uses. Shot results stay on the same
+simulation. Menu · Graphics chooses Low, Medium or High, or Auto, which picks a
+level from the device. The sky uses a CC0 HDRI from Poly Haven.
 
 ## Swing skill
 
