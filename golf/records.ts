@@ -113,7 +113,11 @@ export function scoreName(strokes: number, par: number) {
 }
 
 export function shareResult(h: Hole, day: string, shots: Shot[]) {
-  const icons = { Wood: '🚀', Iron: '🏌️', '9 Iron': '🎯', Wedge: '🌙', Putter: '⛳' }
+  const icons: Record<string, string> = {
+    Driver: '🚀', '3 Wood': '🪵', '5 Wood': '🪵', '4 Iron': '🏌️', '5 Iron': '🏌️', '6 Iron': '🏌️',
+    '7 Iron': '🏌️', '8 Iron': '🎯', '9 Iron': '🎯', PW: '🌙', SW: '🌙', LW: '🌙', Putter: '⛳',
+    Wood: '🚀', Iron: '🏌️', Wedge: '🌙',
+  }
   const arrows = ['➡️', '↘️', '⬇️', '↙️', '⬅️', '↖️', '⬆️', '↗️']
   const direction = Math.round(Math.atan2(h.wind.y, h.wind.x) * 4 / Math.PI)
   const { strokes } = replay(shots)
@@ -132,7 +136,9 @@ export function readProgress(): Progress | null {
     if (!p || !courses[course] || !roundsOf(course)[p.kind as Round] || !Array.isArray(p.round) || !Array.isArray(p.shots)) return null
     if (p.day && p.day !== utcDay()) return null
     if (p.number < 0 || p.number >= roundsOf(course)[p.kind as Round].length) return null
-    return { ...p, course }
+    const legacy: Record<string, string> = { Wood: 'Driver', Iron: '7 Iron', Wedge: 'SW' }
+    const shots = p.shots.map((shot: Shot) => ({ ...shot, club: (legacy[shot.club] ?? shot.club) as Shot['club'] }))
+    return { ...p, course, shots }
   } catch { return null }
 }
 

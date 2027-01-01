@@ -6,7 +6,7 @@ import { percent, replay, tally } from '../golf/records.ts'
 import { assess, gesture, read, targetSpeed, track, type Reading } from '../golf/skill.ts'
 
 const good: Reading = { hold: 250, speed: 6, jerk: 0.1, angle: 0 }
-const hit = (r: Partial<Reading>, club: Club = 'Iron', power = 0.8) => assess(club, power, { ...good, ...r })
+const hit = (r: Partial<Reading>, club: Club = '7 Iron', power = 0.8) => assess(club, power, { ...good, ...r })
 
 test('tempo rewards a short pause and punishes rushing or waiting', () => {
   for (const hold of [150, 250, 350]) {
@@ -29,7 +29,7 @@ test('swing path shapes the shot by direction, size and club', () => {
   const putt = hit({ angle: 20 }, 'Putter')
   assert.ok(putt.curve === 0 && putt.push > 0 && putt.label === 'Pushed')
   const drift = (club: Club) => simulate(rangeHole, rangeHole.tee, club, { x: 0, y: -1 }, 0.9, { curve: 0.8 }).end.x
-  const [wood, iron, nine, wedge] = (['Wood', 'Iron', '9 Iron', 'Wedge'] as Club[]).map(drift)
+  const [wood, iron, nine, wedge] = (['Driver', '7 Iron', '9 Iron', 'SW'] as Club[]).map(drift)
   assert.ok(wood > iron && iron > nine && nine > wedge && wedge > 0)
 })
 
@@ -39,11 +39,11 @@ test('slow swipes are fat and jerky swipes are thin', () => {
   assert.equal(thin.label, 'Thin')
   assert.equal(fat.quality, 'poor')
   assert.ok(fat.face.y > 0 && thin.face.y < 0)
-  assert.equal(hit({ speed: 1.3 }, 'Wood').contact, 'fat')
-  assert.equal(hit({ speed: 1.3 }, 'Wedge').contact, 'clean')
-  assert.ok(targetSpeed.Wood > targetSpeed.Wedge)
+  assert.equal(hit({ speed: 1.3 }, 'Driver').contact, 'fat')
+  assert.equal(hit({ speed: 1.3 }, 'SW').contact, 'clean')
+  assert.ok(targetSpeed.Driver > targetSpeed.SW)
   const fly = (s: typeof fat) => {
-    const shot = simulate(rangeHole, rangeHole.tee, 'Iron', { x: 0, y: -1 }, 0.8 * s.power, s)
+    const shot = simulate(rangeHole, rangeHole.tee, '7 Iron', { x: 0, y: -1 }, 0.8 * s.power, s)
     const land = shot.frames[shot.events[0].index]
     return { carry: distance(land, rangeHole.tee), apex: Math.max(...shot.frames.map(f => f.z)), roll: distance(land, shot.end) }
   }
@@ -53,14 +53,14 @@ test('slow swipes are fat and jerky swipes are thin', () => {
 })
 
 test('above 90% power every error grows', () => {
-  const both = (r: Partial<Reading>) => [hit(r, 'Iron', 0.9), hit(r, 'Iron', 1)]
+  const both = (r: Partial<Reading>) => [hit(r, '7 Iron', 0.9), hit(r, '7 Iron', 1)]
   const [a, b] = both({ angle: 14 })
   assert.ok(b.curve > a.curve)
   for (const r of [{ hold: 80 }, { hold: 700 }, { speed: 1.4 }, { jerk: 0.9 }]) {
     const [lo, hi] = both(r)
     assert.ok(hi.power < lo.power, JSON.stringify(r))
   }
-  assert.ok(hit({}, 'Wood', 1).pure)
+  assert.ok(hit({}, 'Driver', 1).pure)
 })
 
 test('a recorded gesture yields hold, speed, smoothness and angle', () => {
@@ -75,27 +75,27 @@ test('a recorded gesture yields hold, speed, smoothness and angle', () => {
   }
   const clean = record(240, 90)
   assert.ok(Math.abs(clean.hold - 240) < 20)
-  assert.ok(assess('Iron', 0.75, clean).pure)
-  assert.equal(assess('Iron', 0.75, record(240, 600)).contact, 'fat')
-  assert.equal(assess('Iron', 0.75, record(240, 160, 0, true)).contact, 'thin')
-  assert.ok(assess('Iron', 0.75, record(240, 90, -20)).curve < 0)
-  assert.ok(assess('Iron', 0.75, record(10, 90)).push < 0)
+  assert.ok(assess('7 Iron', 0.75, clean).pure)
+  assert.equal(assess('7 Iron', 0.75, record(240, 600)).contact, 'fat')
+  assert.equal(assess('7 Iron', 0.75, record(240, 160, 0, true)).contact, 'thin')
+  assert.ok(assess('7 Iron', 0.75, record(240, 90, -20)).curve < 0)
+  assert.ok(assess('7 Iron', 0.75, record(10, 90)).push < 0)
   // A small creep followed by a rest still counts as the pause at the top.
   const g = gesture(160, 0)
   track(g, 0, 120, 200, false)
   track(g, 0, 115, 220, true)
   for (let i = 1; i <= 6; i++) track(g, 0, 115 - i * 10, 440 + i * 14, true)
-  assert.ok(read(g).hold > 200 && assess('Iron', 0.75, read(g)).pure)
+  assert.ok(read(g).hold > 200 && assess('7 Iron', 0.75, read(g)).pure)
 })
 
 test('pure strikes are tallied per round and the range has its markers', () => {
-  const shot = simulate(rangeHole, rangeHole.tee, 'Wedge', { x: 0, y: -1 }, 0.5)
+  const shot = simulate(rangeHole, rangeHole.tee, 'SW', { x: 0, y: -1 }, 0.5)
   const played = replay([{ ...shot, pure: true }, { ...shot, pure: false }])
   const sum = tally([{ ...shot, pure: true }, shot], [played, replay([shot])])
   assert.deepEqual(sum, { pure: 2, total: 3 })
   assert.equal(percent(sum), '67%')
   assert.equal(percent(tally([])), '–')
-  assert.deepEqual(rangeHole.markers, [50, 100, 150, 200])
+  assert.deepEqual(rangeHole.markers, [50, 100, 150, 200, 230])
   assert.equal(lie(rangeHole, rangeHole.tee), 'Tee')
   for (const m of rangeHole.markers!) assert.equal(lie(rangeHole, { x: 0, y: rangeHole.tee.y - m }), 'Fairway')
 })

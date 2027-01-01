@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { dailyHole, distance, holes, lie, type Hole, type Point } from '../golf/course.ts'
-import { chipRange, heading, range, simulate, suggest, type Chip, type Club } from '../golf/physics.ts'
+import { chipRange, heading, isWedge, range, simulate, suggest, type Chip, type Club } from '../golf/physics.ts'
 
 test.beforeEach(async ({ page }) => {
   // Keep full-power scatter centred so planned shots repeat.
@@ -19,7 +19,7 @@ function plan(hole: Hole, start: Point): Stroke {
   const surface = lie(hole, start)
   const dist = distance(start)
   const club = suggest(surface, dist)
-  const chip: Chip | null = club === 'Wedge' && dist <= chipRange ? 'Pitch' : null
+  const chip: Chip | null = isWedge(club) && dist <= chipRange ? 'Pitch' : null
   const reach = range(club, surface, start, chip)
   const target = Math.min(1, Math.max(0.08, dist / reach))
   const powers = club === 'Putter'
@@ -50,7 +50,7 @@ function swipeMax(box: { width: number; height: number }) {
 }
 
 function swipeFor(club: Club, power: number, aim: number, max: number) {
-  const ratio = club === 'Putter' || club === 'Wedge' ? Math.sqrt(power) : power
+  const ratio = club === 'Putter' || isWedge(club) ? Math.sqrt(power) : power
   return { dx: aim / 0.7 * max, depth: Math.max(12, ratio * max + 4) }
 }
 
@@ -120,7 +120,7 @@ test('club choice, swipe power, cancellation and one-tap controls', async ({ pag
   await expect(page.getByText('Choose a club')).toBeVisible()
   await page.locator('.field').tap()
   await expect(page.getByRole('status')).toContainText('Tap a club')
-  await chooseClub(page, 'Wood')
+  await chooseClub(page, 'Driver')
   const box = await fieldBox(page)
   const max = swipeMax(box)
   const cdp = await page.context().newCDPSession(page)
@@ -155,7 +155,7 @@ test('plays all nine via touchscreen, records the score and restores ghost paths
     while (strokes < 12) {
       const next = plan(hole, start)
       const angle = heading(start, hole) + next.aim
-      const chip = next.club === 'Wedge' && distance(start) <= chipRange ? 'Pitch' : null
+      const chip = isWedge(next.club) && distance(start) <= chipRange ? 'Pitch' : null
       const shot = simulate(hole, start, next.club, { x: Math.sin(angle), y: -Math.cos(angle) }, next.power, { chip })
       await touchSwing(page, next.club, next.power, next.aim)
       strokes += shot.penalty ? 2 : 1
@@ -194,7 +194,7 @@ test('course map aims, a round resumes and 18 holes can be chosen', async ({ pag
   await expect(overview).toContainText(/\d+ m · /)
   await overview.getByText('Done').tap()
   await expect(overview).toHaveCount(0)
-  await touchSwing(page, 'Wood', 0.6, 0)
+  await touchSwing(page, 'Driver', 0.6, 0)
   await waitForShot(page)
   const left = await page.locator('.hud b').nth(4).textContent()
   await page.reload()
@@ -209,13 +209,13 @@ test('course map aims, a round resumes and 18 holes can be chosen', async ({ pag
 test('short-game toggle and green reading', async ({ page }) => {
   const resumeAt = async (x: number, y: number) => {
     await page.evaluate(([x, y]) => localStorage.setItem('pocket-links.progress', JSON.stringify({ kind: 'front', day: '', number: 0, round: [],
-      shots: [{ club: 'Wood', frames: [{ x, y, z: 0 }], events: [], end: { x, y }, penalty: false, sunk: false }] })), [x, y])
+      shots: [{ club: 'Driver', frames: [{ x, y, z: 0 }], events: [], end: { x, y }, penalty: false, sunk: false }] })), [x, y])
     await page.reload()
     await page.getByText('Resume Hole 1').tap()
   }
   await resumeAt(0, 30)
   await expect(page.locator('.hud .firm b')).toHaveText(holes[0].firmness)
-  await chooseClub(page, 'Wedge')
+  await chooseClub(page, 'SW')
   await page.getByRole('button', { name: 'Bump & run' }).tap()
   await expect(page.getByRole('button', { name: 'Bump & run' })).toHaveAttribute('aria-pressed', 'true')
   await resumeAt(0, 4)
@@ -254,12 +254,12 @@ test('mouse swing, daily clipboard and repeat-day persistence', async ({ page })
   const daily = dailyHole('2026-12-28')
   for (let play = 0; play < 2; play++) {
     await page.getByText('Daily Hole').click()
-    await mouseSwing(page, 'Wood', 0.552, 0.052)
+    await mouseSwing(page, '4 Iron', 0.723, 0.031)
     await expect(page.getByText('Hole-in-One!')).toBeVisible()
     await page.getByText('Share Result').click()
     await expect(page.getByText('Copied!')).toBeVisible()
     const result = await page.evaluate(() => navigator.clipboard.readText())
-    expect(result).toMatch(/^⛳ Pocket Links · 2026-12-28\nPar 3 · 1 stroke · Hole-in-One!\n💨 \d m\/s .+\n🚀$/)
+    expect(result).toMatch(/^⛳ Pocket Links · 2026-12-28\nPar 3 · 1 stroke · Hole-in-One!\n💨 \d m\/s .+\n🏌️$/u)
     await page.reload()
     await expect(page.locator('.records')).toContainText('Streak: 1')
   }
@@ -325,7 +325,7 @@ test('sizes the game for the phone when the browser uses a desktop-width viewpor
   expect(Math.abs(sizes.main - 390)).toBeLessThanOrEqual(1)
   expect(sizes.hud).toBeGreaterThan(366)
   expect(sizes.shown).toBeGreaterThan(0.94)
-  await chooseClub(page, 'Wood')
+  await chooseClub(page, 'Driver')
   const box = await fieldBox(page)
   const cdp = await context.newCDPSession(page)
   const x = box.width / 2, y = box.height * 0.45
@@ -343,7 +343,7 @@ test('range mode rates each swing and keeps a running pure percentage', async ({
   await page.getByRole('button', { name: 'Range' }).tap()
   const hud = page.locator('.hud b')
   await expect(hud.first()).toHaveText('Range')
-  await touchSwing(page, 'Wedge', 0.6, 0)
+  await touchSwing(page, 'SW', 0.6, 0)
   await expect(page.locator('.strike b')).toHaveText('Pure')
   await expect(page.locator('.strike svg')).toHaveAttribute('aria-label', /centre/)
   await expect(page.locator('.strike')).toHaveCount(0, { timeout: 3000 })
@@ -351,12 +351,12 @@ test('range mode rates each swing and keeps a running pure percentage', async ({
   await expect(hud.nth(1)).toHaveText('1')
   await expect(hud.nth(2)).toHaveText('100%')
   await expect(hud.nth(3)).toHaveText(/\d+ m/)
-  await expect(page.getByRole('button', { name: /^Wedge,/ })).toHaveAttribute('aria-pressed', 'true')
-  await touchSwing(page, 'Wedge', 0.6, 0, true, { ms: 1500 })
+  await expect(page.getByRole('button', { name: /^SW,/ })).toHaveAttribute('aria-pressed', 'true')
+  await touchSwing(page, 'SW', 0.6, 0, true, { ms: 1500 })
   await expect(page.locator('.strike b')).toHaveText('Fat')
   await waitForShot(page)
   await expect(hud.nth(2)).toHaveText('50%')
-  await touchSwing(page, 'Iron', 0.6, 0, true, { side: 50 })
+  await touchSwing(page, '7 Iron', 0.6, 0, true, { side: 50 })
   await expect(page.locator('.strike b')).toHaveText('Slice')
   await expect(page.locator('.strike svg')).toHaveAttribute('aria-label', /toe/)
   await waitForShot(page)
@@ -368,9 +368,24 @@ test('range mode rates each swing and keeps a running pure percentage', async ({
   await expect(page.getByText('Play 9 Holes')).toBeVisible()
 })
 
+test('flyover previews the hole and the swing', async ({ page }) => {
+  await page.getByText('Play 9 Holes').tap()
+  await page.getByLabel('Flyover').tap()
+  await page.getByRole('button', { name: 'Hole', exact: true }).tap()
+  await expect(page.getByText('Tap to skip flyover')).toBeVisible()
+  await page.locator('.field').tap()
+  await expect(page.getByText('Tap to skip flyover')).toHaveCount(0)
+  await page.getByRole('button', { name: /^Driver,/ }).tap()
+  await page.getByLabel('Flyover').tap()
+  await page.getByRole('button', { name: 'Swing', exact: true }).tap()
+  await expect(page.getByText('Tap to skip flyover')).toBeVisible()
+  await expect(page.getByText('Tap to skip flyover')).toHaveCount(0, { timeout: 9000 })
+  await expect(page.locator('.hud b').nth(3)).toHaveText('0')
+})
+
 test('the scorecard tracks pure strikes and the range keeps a saved round', async ({ page }) => {
   await page.getByText('Play 9 Holes').tap()
-  await touchSwing(page, 'Wood', 0.6, 0)
+  await touchSwing(page, 'Driver', 0.6, 0)
   await waitForShot(page)
   await page.getByLabel('Scorecard').tap()
   await expect(page.locator('.tally')).toHaveText('Pure strikes: 100% (1 of 1)')

@@ -78,8 +78,10 @@ function paintMap(c: Context, m: CourseMap, rand: () => number) {
     c.save()
     trace(c, m.fairway)
     c.clip()
-    c.fillStyle = '#bbdf5966'
-    for (let y = t; y < b; y += 16) c.fillRect(l, y, r - l, 8)
+    c.fillStyle = '#c6e86a55'
+    for (let y = t; y < b; y += 14) c.fillRect(l, y, r - l, 7)
+    c.fillStyle = '#6eae3f28'
+    for (let y = t + 7; y < b; y += 14) c.fillRect(l, y, r - l, 3)
     c.restore()
     for (const f of m.fairway) inset(c, f, '#91ce54', 1.2)
   }
@@ -524,7 +526,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
   const cup = project({ x: 0, y: 0 })
   const ground = project({ x: ball.x, y: ball.y })
   const center = project(ball)
-  const cutoff = Math.max(0.235 * height, horizon + height * 0.01)
+  const cutoff = Math.max(0.30 * height, horizon + height * 0.01)
   const screen = (p: ReturnType<typeof project>) => p.depth > 0 && p.y > cutoff && p.y < height
   const wx = Math.cos(camera.yaw) * h.wind.x + Math.sin(camera.yaw) * h.wind.y
   const wy = -Math.sin(camera.yaw) * h.wind.x + Math.cos(camera.yaw) * h.wind.y
@@ -532,7 +534,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
   // One shared enlargement keeps the ball and the cup in proportion.
   const stance = project(origin)
   const natural = ballRadius * Math.max(0.01, project(camera).scale)
-  const size = Math.min(height * 0.012, width * 0.024, Math.max(5.5, natural))
+  const size = Math.min(height * 0.016, width * 0.032, Math.max(6.5, natural))
   const enlarge = size / natural
 
   const lakes: Oval[] = h.map
@@ -786,8 +788,8 @@ export function draw(c: Context, view: View, width: number, height: number) {
     c.lineJoin = 'round'
     c.beginPath()
     for (const f of tracer) { const p = project(f); if (p.depth > 0 && p.y < height * 0.8) c.lineTo(p.x, p.y) }
-    c.strokeStyle = '#ffffff55'; c.lineWidth = 7; c.stroke()
-    c.strokeStyle = '#ffffffdd'; c.lineWidth = 2.5; c.stroke()
+    c.strokeStyle = '#ffffff44'; c.lineWidth = 5; c.stroke()
+    c.strokeStyle = '#f7fbffee'; c.lineWidth = 1.8; c.stroke()
     c.restore()
   }
   for (let i = 0; i < trail.length; i++) {
@@ -843,7 +845,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
     oval(c, '#123a2666', ground.x + dir * radius * 0.4, ground.y, radius * 1.1 * shrink, radius * 0.35 * shrink)
     c.globalAlpha = 1
   }
-  const clubSize = Math.min(size * 1.85, ballRadius * enlarge * stance.scale * 1.35)
+  const clubSize = Math.min(size * 2.7, ballRadius * enlarge * stance.scale * 2.05)
   const stanceY = stance.y - clubSize * (lie(h, origin) === 'Tee' ? 1.15 : 0.75)
   const showClub = club && pose.alpha > 0.01 && stance.depth > 0
   const swingX = stance.x - clubSize * 0.72

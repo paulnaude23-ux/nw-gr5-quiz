@@ -1,18 +1,31 @@
 import { canopy, distance, greenGap, lie, treesOf, type Firmness, type Hole, type Lie, type Point, type Tree } from './course.ts'
 
+// Carry is a solid amateur full shot, in metres. Loft is the clubface.
+// Launch is the ball's start angle, which sits below loft. Spin is backspin in rpm.
 export const clubs = {
-  Wood: { range: 222, loft: 12, bounce: 0.22, retain: 0.38, spin: 0.28, curve: 1, drag: 0.0028, lift: 0.006 },
-  Iron: { range: 165, loft: 17, bounce: 0.18, retain: 0.32, spin: 0.58, curve: 0.7, drag: 0.0041, lift: 0.0072 },
-  '9 Iron': { range: 115, loft: 22, bounce: 0.16, retain: 0.28, spin: 0.88, curve: 0.55, drag: 0.0052, lift: 0.0078 },
-  Wedge: { range: 70, loft: 31, bounce: 0.14, retain: 0.26, spin: 1.2, curve: 0.4, drag: 0.0076, lift: 0.0112 },
-  Putter: { range: 32, loft: 0, bounce: 0, retain: 1, spin: 0, curve: 0, drag: 0, lift: 0 },
+  Driver: { label: 'Dr', range: 230, loft: 10.5, launch: 12.5, spin: 2600, bounce: 0.26, retain: 0.46, curve: 1, drag: 0.0024, lift: 0.0074, wood: true },
+  '3 Wood': { label: '3W', range: 210, loft: 15, launch: 13.2, spin: 3600, bounce: 0.23, retain: 0.42, curve: 0.92, drag: 0.0027, lift: 0.0072, wood: true },
+  '5 Wood': { label: '5W', range: 190, loft: 18, launch: 14.5, spin: 4300, bounce: 0.21, retain: 0.39, curve: 0.84, drag: 0.003, lift: 0.0066, wood: true },
+  '4 Iron': { label: '4i', range: 175, loft: 24, launch: 16.2, spin: 4800, bounce: 0.19, retain: 0.33, curve: 0.76, drag: 0.0042, lift: 0.0054, wood: false },
+  '5 Iron': { label: '5i', range: 165, loft: 27, launch: 17.2, spin: 5400, bounce: 0.18, retain: 0.32, curve: 0.7, drag: 0.0045, lift: 0.0052, wood: false },
+  '6 Iron': { label: '6i', range: 155, loft: 30, launch: 18.2, spin: 6000, bounce: 0.175, retain: 0.31, curve: 0.64, drag: 0.0048, lift: 0.005, wood: false },
+  '7 Iron': { label: '7i', range: 145, loft: 34, launch: 19.4, spin: 6800, bounce: 0.17, retain: 0.3, curve: 0.58, drag: 0.0051, lift: 0.0054, wood: false },
+  '8 Iron': { label: '8i', range: 132, loft: 38, launch: 21, spin: 7600, bounce: 0.16, retain: 0.29, curve: 0.52, drag: 0.0055, lift: 0.0046, wood: false },
+  '9 Iron': { label: '9i', range: 120, loft: 42, launch: 22.6, spin: 8400, bounce: 0.155, retain: 0.28, curve: 0.48, drag: 0.0059, lift: 0.0044, wood: false },
+  PW: { label: 'PW', range: 105, loft: 46, launch: 24.5, spin: 9200, bounce: 0.15, retain: 0.27, curve: 0.42, drag: 0.0064, lift: 0.0042, wood: false },
+  SW: { label: 'SW', range: 82, loft: 56, launch: 28, spin: 10400, bounce: 0.14, retain: 0.25, curve: 0.36, drag: 0.0072, lift: 0.0038, wood: false },
+  LW: { label: 'LW', range: 62, loft: 60, launch: 30.5, spin: 11200, bounce: 0.13, retain: 0.23, curve: 0.3, drag: 0.008, lift: 0.0036, wood: false },
+  Putter: { label: 'Pt', range: 32, loft: 3, launch: 0, spin: 0, bounce: 0, retain: 1, curve: 0, drag: 0, lift: 0, wood: false },
 }
 export type Chip = 'Pitch' | 'Bump & run'
 export const chipRange = 40
 const chips = {
-  Pitch: { loft: 34, bounce: 0.07, retain: 0.16, spin: 1.15, drag: 0.0074, lift: 0.0072 },
-  'Bump & run': { loft: 11, bounce: 0.13, retain: 0.58, spin: 0.08, drag: 0.0026, lift: 0.0022 },
+  Pitch: { launch: 32, bounce: 0.07, retain: 0.16, spin: 9800, drag: 0.0074, lift: 0.0072 },
+  'Bump & run': { launch: 11, bounce: 0.13, retain: 0.58, spin: 700, drag: 0.0026, lift: 0.0022 },
 }
+export const isWood = (club: Club) => clubs[club].wood
+export const isWedge = (club: Club) => club === 'PW' || club === 'SW' || club === 'LW'
+const spinUnit = (rpm: number) => rpm / 8500
 export const firmness: Record<Firmness, { bounce: number; roll: number }> = {
   Soft: { bounce: 0.7, roll: 0.75 },
   Medium: { bounce: 1, roll: 1 },
@@ -42,20 +55,21 @@ export const puttRange = (metres: number) => Math.min(clubs.Putter.range, Math.m
 
 export function range(club: Club, surface: Lie, at?: Point, chip?: Chip | null) {
   if (club === 'Putter' && surface === 'Green' && at) return puttRange(distance(at))
-  if (club === 'Wedge' && chip === 'Bump & run') return 30
-  const loss = surface === 'Sand' ? (club === 'Wedge' ? 0.8 : 0.33)
-    : surface === 'Rough' ? (club === 'Wedge' ? 0.96 : 0.8) : 1
+  if (isWedge(club) && chip === 'Bump & run') return Math.min(34, clubs[club].range * 0.42)
+  const wedge = isWedge(club)
+  const loss = surface === 'Sand' ? (wedge ? 0.8 : 0.33)
+    : surface === 'Rough' ? (wedge ? 0.96 : 0.8) : 1
   return clubs[club].range * loss
 }
 
-const bag: Club[] = ['Wedge', '9 Iron', 'Iron', 'Wood']
+const bag: Club[] = ['LW', 'SW', 'PW', '9 Iron', '8 Iron', '7 Iron', '6 Iron', '5 Iron', '4 Iron', '5 Wood', '3 Wood', 'Driver']
 
 // Closest carry wins. The putter is only for the green, or the fringe within 10 m.
 export function suggest(surface: Lie, metres: number, h?: Hole, at?: Point): Club {
   if (surface === 'Green') return 'Putter'
   if (h && at && surface !== 'Sand' && surface !== 'Water' && surface !== 'Out' && greenGap(h, at) <= 10) return 'Putter'
-  if (surface === 'Sand') return 'Wedge'
-  let best: Club = 'Wood'
+  if (surface === 'Sand') return metres <= clubs.LW.range * 0.8 ? 'LW' : 'SW'
+  let best: Club = 'Driver'
   let gap = Infinity
   for (const club of bag) {
     const carry = range(club, surface, at)
@@ -81,7 +95,7 @@ export const heading = (ball: Point, h?: Hole, aim?: Point | null) => {
 // On mapped holes beyond driving range, line up with the fairway ahead.
 function aimPoint(h: Hole, ball: Point): Point {
   const route = h.map?.route
-  const reach = clubs.Wood.range
+  const reach = clubs.Driver.range
   if (!route || distance(ball) <= reach + 20) return { x: 0, y: 0 }
   let best = { x: 0, y: 0 }, gap = Infinity
   for (const p of route) {
@@ -108,7 +122,7 @@ export function swing(previous: Swing | null, dx: number, dy: number, max: numbe
   const depth = Math.max(previous?.depth ?? 0, dy)
   if (depth < 10) return null
   const ratio = Math.min(1, (depth - 4) / max)
-  const power = club === 'Putter' || club === 'Wedge' ? ratio ** 2 : ratio
+  const power = club === 'Putter' || isWedge(club) ? ratio ** 2 : ratio
   const angle = heading(ball, h, aim) + Math.max(-1.25, Math.min(1.25, dx / max * 0.7))
   return { depth, power, direction: { x: Math.sin(angle), y: -Math.cos(angle) }, strike: false, dx }
 }
@@ -138,7 +152,7 @@ function treesNear(trees: Tree[], x: number, y: number) {
 }
 
 export type Options = { curve?: number; chip?: Chip | null; contact?: 'clean' | 'thin' | 'fat'; mishit?: number }
-export const loftOf = (club: Club, chip?: Chip | null) => club === 'Wedge' && chip ? chips[chip].loft : clubs[club].loft
+export const loftOf = (club: Club, chip?: Chip | null) => isWedge(club) && chip ? chips[chip].launch : clubs[club].launch
 
 const speeds = new Map<string, number>()
 
@@ -187,41 +201,41 @@ function hangTime(loft: number, spin: number, speed: number, drag: number, lift:
   return 16
 }
 
-// Drag follows the air the ball is moving through. Lift from backspin holds the
-// climb up, then the ball falls more steeply than it launched.
+// Drag and lift follow the air the ball is moving through. Wind is that air's
+// velocity, a little stronger higher up, so a breeze moves a long drive more
+// than a short wedge without wiping the short shot out.
 function fly(vx: number, vy: number, vz: number, z: number, spin: number, drag: number, lift: number, dt: number, wind: Point) {
-  const air = 0.9 + Math.min(0.85, Math.max(0, z) / 14)
+  const air = 0.82 + Math.min(0.18, Math.max(0, z) / 46)
   const rx = vx - wind.x * air, ry = vy - wind.y * air, rz = vz
   const speed = Math.hypot(rx, ry, rz) || 1e-6
   vx -= rx * drag * speed * dt
   vy -= ry * drag * speed * dt
   vz -= rz * drag * speed * dt
-  const flat = Math.hypot(rx, ry) || 1e-6
-  // Backspin lifts the ball. The axis is chosen so the force points up while the ball flies forward.
-  const ax = ry / flat, ay = -rx / flat
-  let lx = ay * rz, ly = -ax * rz, lz = ax * ry - ay * rx
+  // Backspin lift follows the ball's own flight, so a tailwind does not steal the climb.
+  const pace = Math.hypot(vx, vy, vz) || 1e-6
+  const flat = Math.hypot(vx, vy) || 1e-6
+  const ax = vy / flat, ay = -vx / flat
+  let lx = ay * vz, ly = -ax * vz, lz = ax * vy - ay * vx
   const length = Math.hypot(lx, ly, lz) || 1
-  const magnus = lift * spin * speed * speed
+  const magnus = lift * spin * pace * pace
   vx += lx / length * magnus * dt
   vy += ly / length * magnus * dt
   vz += lz / length * magnus * dt
   vz -= gravity * dt
-  // Crosswind and headwind also push the ball itself, stronger when it is high.
-  const push = 0.13 * air
-  vx += wind.x * push * dt
-  vy += wind.y * push * dt
   return { vx, vy, vz }
 }
 
 export function simulate(h: Hole, start: Point, club: Club, direction: Point, power: number, options: Options = {}): Shot {
   const { curve = 0, chip, contact = 'clean', mishit = 0 } = options
-  const spec = club === 'Wedge' && chip ? chips[chip] : clubs[club]
+  const base = clubs[club]
+  const chipSpec = isWedge(club) && chip ? chips[chip] : null
+  const spec = chipSpec ?? base
   const { bounce, drag } = spec
   // A thin strike comes out low with little spin and runs on; a fat one dies.
   const thin = contact === 'thin' ? 0.4 + 0.6 * mishit : 0
   const fat = contact === 'fat' ? 0.4 + 0.6 * mishit : 0
-  const loft = spec.loft * (1 - 0.5 * thin)
-  const spin = spec.spin * (1 - 0.6 * thin) * (1 - 0.4 * fat)
+  const loft = (chipSpec ? chipSpec.launch : base.launch) * (1 - 0.5 * thin)
+  const spin = spinUnit(chipSpec ? chipSpec.spin : base.spin) * (1 - 0.6 * thin) * (1 - 0.4 * fat)
   const lift = spec.lift * (1 - 0.3 * thin)
   const retain = Math.min(0.8, spec.retain * (1 + 0.5 * thin) * (1 - 0.35 * fat))
   const green = firmness[h.firmness]

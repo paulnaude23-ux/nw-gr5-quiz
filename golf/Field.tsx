@@ -3,8 +3,9 @@ import { X } from 'lucide-react'
 import { distance, lie, type Hole, type Point } from './course'
 import { draw, makeCourse, makeDetail, mapFrame, minimap, type Bird, type Burst, type Mark } from './paint'
 import { address, chase } from './camera'
+import { along, flyCamera, flyDuration, flyEase, holePath, swingPath, type Flyover } from './flyover'
 import { skyline } from './lighting'
-import { fps, heading, metres, swing, range, simulate, turn, type Chip, type Club, type Frame, type Shot, type Swing } from './physics'
+import { fps, heading, isWood, metres, swing, range, simulate, turn, type Chip, type Club, type Frame, type Shot, type Swing } from './physics'
 import { assess, gesture, held, read as readSwing, riskyPower, track, type Gesture, type Strike } from './skill'
 import { play, unlock } from './sound'
 import { uiScale } from './viewport'
@@ -21,9 +22,12 @@ type Props = {
   muted: boolean
   blocked: boolean
   ghost: Frame[] | null
+  flyover: Flyover | null
+  preview: Frame[] | null
   onDistance: (metres: string) => void
   onStrike: () => void
   onFinish: (shot: Shot) => void
+  onFlyoverEnd: () => void
 }
 
 type Playback = { shot: Shot; index: number; startTime: number; drive: boolean; power: number; strike: Strike; short: boolean; struck: boolean; whooshed: boolean; skip: boolean }
@@ -45,17 +49,17 @@ function StrikeCard({ club, strike }: { club: Club; strike: Strike }) {
     <svg viewBox="0 0 64 44" aria-label={`Strike on the ${spot.toLowerCase()} of the face`} role="img">
       <path d="M14 26L7 3" stroke="#d5dee5" strokeWidth="4" strokeLinecap="round" />
       <path d={club === 'Putter' ? 'M8 20H56Q60 20 60 24V34Q60 38 56 38H8Q4 38 4 34V24Q4 20 8 20Z'
-        : club === 'Wood' ? 'M8 26C8 14 30 10 46 12C58 13 61 20 59 28C57 37 44 40 30 40C16 40 8 35 8 26Z'
+        : isWood(club) ? 'M8 26C8 14 30 10 46 12C58 13 61 20 59 28C57 37 44 40 30 40C16 40 8 35 8 26Z'
         : 'M8 26L48 10Q60 7 60 20V33Q60 40 52 40H12Q6 40 6 34Z'}
-        fill={club === 'Wood' ? '#3d5f7c' : '#d3e1e8'} stroke="#112f36" strokeWidth="2.5" strokeLinejoin="round" />
-      <path d="M16 24H50M15 29H51M16 34H50" stroke={club === 'Wood' ? '#ffffff55' : '#112f3655'} strokeWidth="1.5" />
+        fill={isWood(club) ? '#3d5f7c' : '#d3e1e8'} stroke="#112f36" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d="M16 24H50M15 29H51M16 34H50" stroke={isWood(club) ? '#ffffff55' : '#112f3655'} strokeWidth="1.5" />
       <circle cx={33 + x * 18} cy={29 - y * 7} r="4.5" fill={color} stroke="#112f36" strokeWidth="2" />
     </svg>
     <span><b>{strike.label}</b><small>{spot} · {strike.note}</small></span>
   </div>
 }
 
-const downswing = (club: Club) => club === 'Putter' ? 160 : club === 'Wedge' ? 180 : club === 'Wood' ? 250 : 210
+const downswing = (club: Club) => club === 'Putter' ? 160 : club === 'SW' || club === 'LW' || club === 'PW' ? 180 : isWood(club) ? 250 : 210
 const follow = (club: Club) => club === 'Putter' ? 260 : 420
 
 export function Field(props: Props) {
@@ -108,6 +112,8 @@ export function Field(props: Props) {
     let quality = 1, slow = 0, frame = 0
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     const camera = address(latest.current.start, h)
+    let flying: { kind: Flyover; path: Frame[]; start: number; duration: number } | null = null
+    let started: Flyover | null = null
     let width = 0, height = 0
     let last = performance.now(), request = 0
     let shown = 0, appear = 1
@@ -204,7 +210,7 @@ export function Field(props: Props) {
             }
           }
         }
-        if (now >= startTime && shot.club !== 'Putter' && elapsed < 1000) tracer = shot.frames.slice(0, index + 1)
+        if (now >= startTime && shot.club !== 'Putter' && shot.frames[index].z > 0.25) tracer = shot.frames.slice(0, index + 1)
         playing.index = index
         ball = shot.frames[index]
         // A low, fast ball can skip once. The penalty and the drop stay the same.
@@ -230,7 +236,22 @@ export function Field(props: Props) {
           onFinish(shot)
         }
       }
-      const target = address(start, h, chosen)
+      const fly = latest.current.flyover
+      const preview = latest.current.preview
+      if (fly && !playing && started !== fly && (fly === 'hole' || (preview && preview.length > 1))) {
+        const path = fly === 'hole' ? holePath(h, start) : swingPath(preview ?? [])
+        flying = { kind: fly, path, start: now, duration: flyDuration(fly, path, reduced) * 1000 }
+        started = fly
+      }
+      if (!fly) { flying = null; started = null }
+      if (flying && (now - flying.start) / flying.duration >= 1) {
+        flying = null
+        latest.current.onFlyoverEnd()
+      }
+      if (flying?.kind === 'swing') {
+        ball = along(flying.path, flyEase((now - flying.start) / flying.duration))
+      }
+      const target = flying ? flyCamera(flying.path, (now - flying.start) / flying.duration, flying.kind, h) : address(start, h, chosen)
       // Hold on the finish, then follow the ball the way a broadcast camera does.
       const finishHold = playing ? follow(playing.shot.club) * 0.78 : 0
       if (playing && club !== 'Putter' && now >= playing.startTime + finishHold) {
@@ -239,7 +260,7 @@ export function Field(props: Props) {
         target.lift = ball.z * 0.84
         target.back = Math.max(target.back, 22 + ball.z * 1.6)
       }
-      chase(camera, target, reduced || aim ? 1 : 1 - Math.exp(-dt * 8))
+      chase(camera, target, flying || reduced || aim ? 1 : 1 - Math.exp(-dt * 8))
       if (detailAt !== start) {
         detail = makeDetail(h, atlas, start, patch)
         detailAt = start
@@ -253,11 +274,16 @@ export function Field(props: Props) {
       if (spraySoon.current) { spray = 0.01; spraySoon.current = false }
       else if (spray > 0) spray = Math.min(1.01, spray + dt * 1.55)
       if (marksSoon.current) { marks.push(marksSoon.current); marksSoon.current = null }
-      const horizon = (0.235 + 0.09 * camera.low) * 100
+      const horizon = (0.30 + 0.08 * camera.low) * 100
       ground.current!.style.clipPath = `inset(${horizon.toFixed(2)}% 0 0)`
+      const skyHeight = `${(horizon + 0.4).toFixed(2)}%`
+      if (sky.current!.style.height !== skyHeight) {
+        sky.current!.style.height = skyHeight
+        skyline(sky.current!, h)
+      }
       sky.current!.style.transform = `translateY(${(0.09 * camera.low * height).toFixed(1)}px)`
       const view = { h, atlas, detail, camera, ball, aim, club, chip, travel, origin: start, target: playing ? null : chosen,
-        ghost: playing ? null : ghost, trail, tracer, time, shake, bursts, birds, marks, spray, pose, tempo,
+        ghost: playing || flying ? null : ghost, trail, tracer: flying?.kind === 'swing' ? flying.path : tracer, time, shake, bursts, birds, marks, spray, pose: flying ? { ...pose, alpha: 0 } : pose, tempo: flying ? null : tempo,
         read: read && time < read.until && !playing ? read.frames : null, drop, quality }
       draw(c, view, width, height)
       if (frame++ % 3 === 0 || aim) minimap(mini, view)
@@ -284,6 +310,7 @@ export function Field(props: Props) {
   }, [props.hole])
 
   function begin(e: PointerEvent<HTMLCanvasElement>) {
+    if (props.flyover) { props.onFlyoverEnd(); return }
     if (props.blocked || flight.current || drag.current || !e.isPrimary || e.button !== 0) return
     if (!props.club) return props.onNeedClub()
     if (!props.muted) unlock()
@@ -311,7 +338,7 @@ export function Field(props: Props) {
     const shot = simulate(hole, start, club, direction, shotAim.power * strike.power,
       { curve: strike.curve, chip, contact: strike.contact, mishit: strike.mishit })
     shot.pure = strike.pure
-    const drive = club === 'Wood' && shotAim.power >= 0.8
+    const drive = club === 'Driver' && shotAim.power >= 0.8
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     const water = shot.events.find(e => e.type === 'water')
     const land = water ? shot.frames[Math.min(water.index, shot.frames.length - 1)] : null

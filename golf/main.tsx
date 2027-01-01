@@ -8,9 +8,10 @@ import '@fontsource/lilita-one/latin-400.css'
 import '@fontsource-variable/nunito'
 import './style.css'
 import { courseIds, courses, dailyHole, distance, lie, rangeHole, roundsOf, type CourseId, type Hole, type Point, type Round } from './course'
-import { chipRange, clubs, heading, metres, range, suggest, type Chip, type Club, type Shot } from './physics'
+import { chipRange, clubs, heading, isWedge, isWood, metres, range, simulate, suggest, type Chip, type Club, type Shot } from './physics'
 import { bestOf, complete, holeKey, percent, readProgress, readRecords, replay, save, saveProgress, scoreName, shareResult, streak, tally, total, utcDay, type Progress, type Records, type Tally } from './records'
 import { landscape } from './landscape'
+import type { Flyover } from './flyover'
 import { Field } from './Field'
 import { unlock } from './sound'
 import { fitViewport } from './viewport'
@@ -42,14 +43,15 @@ function Help({ close }: { close: () => void }) {
   return <Dialog label="How to play" close={close}>
     <h2>How to play</h2>
     <div className="instructions">
-      <p><b>Choose a club</b> before each shot. The star marks the suggested club. Wood runs low, Iron and 9 Iron fly higher, and Wedge escapes sand.</p>
+      <p><b>Choose a club</b> before each shot. The star marks the suggested club. Driver through 5 Wood run low, irons fly higher, and the sand and lob wedges escape bunkers. Carry and spin follow a standard bag.</p>
       <p><b>Swipe down</b> anywhere on the course for power. Slide left or right to aim. Dots show the first part of a perfect, windless flight, so judge the wind yourself. Tap the map to choose where you aim.</p>
       <p><b>Time your tempo.</b> Pause briefly at the top and swipe up when the needle reaches the green zone. Rushing pulls the ball left, and waiting too long costs power.</p>
       <p><b>Swipe back up</b> without lifting to hit. A straight swipe flies straight. Up-left draws or hooks, and up-right fades or slices. Woods curve most and wedges least. A putt only starts off line.</p>
       <p><b>Strike it cleanly</b> with a smooth, quick swipe. A slow swipe hits it fat and short. A jerky swipe hits it thin, low and running. Above 90% power every mistake grows. Lift before the upswing to cancel. The camera starts each shot facing the cup, or the fairway ahead on long holes.</p>
-      <p><b>Range</b> gives you unlimited practice shots at markers from 50 to 200 m.</p>
+      <p><b>Flyover</b> previews the hole from the ball to the green, or the swing with the selected club. Tap the course to skip it.</p>
+      <p><b>Range</b> gives you unlimited practice shots at markers from 50 to 230 m.</p>
       <p><b>Read the green.</b> Dots flow downhill and Read shows the break. Aim uphill to allow for it. The ring shows where the putt stops on flat ground. Too firm and it lips out.</p>
-      <p><b>Short game.</b> Within 40 m, switch the Wedge between Pitch and Bump & run. Firm greens roll further than soft ones.</p>
+      <p><b>Short game.</b> Within 40 m, switch a wedge between Pitch and Bump & run. Firm greens roll further than soft ones. Wind only moves the ball in the air, and a longer shot feels it more.</p>
       <p><b>Trees</b> knock the ball down, so play around or over them.</p>
       <p><b>Water or out of bounds?</b> Add one stroke. Drop at the bank for water or replay from your last spot for out of bounds.</p>
       <p><b>Ghost</b> shows the matching shot from your best round, or your best finish on that hole until you complete a round.</p>
@@ -132,14 +134,12 @@ function ClubIcon({ name }: { name: Club }) {
     <path d="M28 28L40 3" stroke="#e3ecf2" strokeWidth="3" strokeLinecap="round" />
     <path d="M36 11L40 3" stroke="#385367" strokeWidth="5" strokeLinecap="round" />
     <g stroke="#112f36" strokeWidth="2" strokeLinejoin="round">
-      {name === 'Wood' && <>
+      {isWood(name) && <>
         <path d="M29 24C18 18 3 22 4 31Q5 38 16 37H26Q32 36 31 29Z" fill="#28485a" />
         <path d="M7 31Q17 29 28 29L27 34Q18 36 9 35Z" fill="#cedde0" />
       </>}
-      {name === 'Iron' && <path d="M28 25L11 20Q4 19 5 27L7 36H28Q32 35 30 29Z" fill="#c7d8e1" />}
-      {name === 'Wedge' && <path d="M28 25Q20 17 11 15Q3 15 5 26L8 36H28Q32 35 30 29Z" fill="#e1eaf0" />}
-      {name === '9 Iron' && <path d="M28 25L11 17Q4 16 5 26L8 36H28Q32 35 30 29Z" fill="#d3e1e8" />}
-      {(name === 'Iron' || name === '9 Iron' || name === 'Wedge') && <path d="M10 27H24M11 31H25" strokeWidth="1.5" />}
+      {!isWood(name) && name !== 'Putter' && <path d={isWedge(name) ? 'M28 25Q20 17 11 15Q3 15 5 26L8 36H28Q32 35 30 29Z' : 'M28 25L11 18Q4 17 5 27L7 36H28Q32 35 30 29Z'} fill={isWedge(name) ? '#e1eaf0' : '#c7d8e1'} />}
+      {!isWood(name) && name !== 'Putter' && <path d="M10 27H24M11 31H25" strokeWidth="1.5" />}
       {name === 'Putter' && <>
         <path d="M8 26H30L33 30V36H5V30Z" fill="#e5edf0" />
         <path d="M6 31H32V36H6Z" fill="#e55b36" />
@@ -167,6 +167,8 @@ function App() {
   const [club, setClub] = useState<Club | null>(null)
   const [practice, setPractice] = useState<{ strikes: Tally; last: number | null }>({ strikes: { pure: 0, total: 0 }, last: null })
   const [notice, setNotice] = useState({ key: 0, text: '' })
+  const [flyover, setFlyover] = useState<Flyover | null>(null)
+  const [flyPick, setFlyPick] = useState(false)
   const daily = useMemo(() => day ? dailyHole(day) : null, [day])
   const course = courses[courseId]
   const nine = roundsOf(courseId)[kind]
@@ -178,12 +180,22 @@ function App() {
   const ball = shots.at(-1)?.end ?? h.tee
   const surface = lie(h, ball)
   const recommended = onRange ? null : suggest(surface, distance(ball), h, ball)
-  const chip = club === 'Wedge' && distance(ball) <= chipRange ? chipMode : null
+  const chip = club && isWedge(club) && distance(ball) <= chipRange ? chipMode : null
   const strokes = shots.reduce((sum, s) => sum + (s.penalty ? 2 : 1), 0) + Number(moving)
   const best = (daily ? null : bestRound[number]) ?? records.holes[day || holeKey(courseId, holeNumber)]
   const finished = shots.at(-1)?.sunk
   const strikes = tally(finished ? [] : shots, round)
   const facing = heading(ball, h, target)
+  const previewClub = club ?? recommended ?? '7 Iron'
+  const preview = useMemo(() => {
+    if (flyover !== 'swing') return null
+    const aim = heading(ball, h, target)
+    return simulate(h, ball, previewClub, { x: Math.sin(aim), y: -Math.cos(aim) }, 1, { chip: previewClub === club ? chip : null }).frames
+  }, [flyover, ball, h, target, previewClub, club, chip])
+  useEffect(() => { setFlyover(null); setFlyPick(false) }, [h, ball.x, ball.y])
+  useEffect(() => {
+    document.querySelector('.clubs button[aria-pressed=true], .clubs .suggested')?.scrollIntoView({ inline: 'center', block: 'nearest' })
+  }, [club, recommended])
   const streakCount = streak(records, utcDay())
 
   useEffect(() => { save(records) }, [records])
@@ -228,7 +240,7 @@ function App() {
     setMode('range')
     setShots([])
     setPractice({ strikes: { pure: 0, total: 0 }, last: null })
-    setClub('Iron')
+    setClub('7 Iron')
     setTarget(null)
     setDialog(null)
     setNotice({ key: 0, text: '' })
@@ -305,7 +317,8 @@ function App() {
     </> : <>
       <Field key={`${mode}-${courseId}-${kind}-${number}-${day}`} hole={h} start={ball} club={club} chip={chip} reading={reading} target={target} onTarget={setTarget} muted={records.muted}
         onNeedClub={() => notify('Tap a club below to start your swing')}
-        blocked={!!dialog || moving} ghost={records.ghost && !onRange ? best?.paths[shots.length] ?? null : null}
+        blocked={!!dialog || moving || !!flyover} ghost={records.ghost && !onRange ? best?.paths[shots.length] ?? null : null}
+        flyover={flyover} preview={preview} onFlyoverEnd={() => setFlyover(null)}
         onStrike={() => { setLiveDistance(onRange ? '0' : metres(ball)); setMoving(true) }}
         onDistance={setLiveDistance} onFinish={finish} />
       <header>
@@ -334,11 +347,21 @@ function App() {
               : bestRound[number] && !daily ? 'Ghost on • Best round' : 'Ghost on • Best hole')
           }}><Ghost /></button>}
         {!daily && !onRange && <button className="circle" aria-label="Scorecard" disabled={moving} onClick={() => setDialog('card')}><TableProperties /></button>}
+        <button className="circle fly" aria-label="Flyover" disabled={moving || !!flyover} aria-pressed={flyPick || !!flyover}
+          onClick={() => setFlyPick(open => !open)}><Eye /></button>
       </div>
+      {flyPick && !flyover && <div className="flyover clubs" role="group" aria-label="Flyover preview">
+        <button onClick={() => { setFlyPick(false); setFlyover('hole') }}>Hole</button>
+        <button onClick={() => {
+          setFlyPick(false)
+          if (!club) notify(`Previewing ${previewClub}`)
+          setFlyover('swing')
+        }}>Swing</button>
+      </div>}
       {notice.text && <Feedback key={notice.key} text={notice.text} />}
       <footer>
         <div className="hints">
-          <div className="hint">{moving ? 'Shot in play' : club
+          <div className="hint">{flyover ? 'Tap to skip flyover' : flyPick ? 'Preview the hole or the swing' : moving ? 'Shot in play' : club
             ? <><ArrowDownUp size={18} /> Down for power · Up to hit</>
             : <>{surface} · Choose a club</>}</div>
           {!moving && chip && <div className="toggle" role="group" aria-label="Short game">
@@ -352,7 +375,7 @@ function App() {
             onClick={() => { setClub(name); setNotice(n => ({ ...n, text: '' })) }}>
             {recommended === name && <Star className="suggested" size={15} fill="currentColor" />}
             <ClubIcon name={name} />
-            {name}<small>{Math.round(range(name, surface, ball, name === club ? chip : null))} m</small>
+            {clubs[name].label}<small>{Math.round(range(name, surface, ball, name === club ? chip : null))} m</small>
           </button>)}</div>
       </footer>
     </>}

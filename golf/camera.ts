@@ -7,7 +7,7 @@ export function address(ball: Point, h?: Hole, aim?: Point | null): Camera {
   const putting = !!h && lie(h, ball) === 'Green'
   return {
     ...ball, yaw: heading(ball, h, aim), lift: 0, low: putting ? 1 : 0,
-    back: putting ? Math.min(7, Math.max(2.6, distance(ball) * 0.35 + 2.2)) : Math.min(16, Math.max(5, distance(ball) * 0.45 + 4)),
+    back: putting ? Math.min(7, Math.max(2.6, distance(ball) * 0.35 + 2.2)) : Math.min(11, Math.max(4.2, distance(ball) * 0.22 + 3.2)),
   }
 }
 
@@ -25,7 +25,7 @@ export function projection(camera: Camera, width: number, height: number, shakeX
   const focal = Math.max(1, Math.min(height * 1.25, width * 1.12))
   const center = width / 2 + shakeX
   // Lowering the horizon line on screen lowers the camera.
-  const skyline = height * (0.225 + 0.09 * low)
+  const skyline = height * (0.30 + 0.08 * low)
   const horizon = skyline + shakeY
   const ground = height < 680 ? height * 0.61 : height * 0.65
   const altitude = (ground - skyline) * back / focal + lift

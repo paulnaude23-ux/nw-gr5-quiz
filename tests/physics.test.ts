@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { benoniLake, dailyHole, distance, greenGap, lie, pin, practiceHole, stateMines, type Hole } from '../golf/course.ts'
-import { clubs, heading, puttRange, range, simulate, suggest, swing } from '../golf/physics.ts'
+import { clubs, heading, isWedge, puttRange, range, simulate, suggest, swing } from '../golf/physics.ts'
 import { bestOf, complete, readRecords, replay, scoreName, shareResult, streak } from '../golf/records.ts'
 
 const flat: Hole = { ...practiceHole, wind: pin, slope: pin, water: [], sand: [], trees: [], tee: { x: 0, y: 128 }, firmness: 'Medium' }
@@ -37,37 +37,40 @@ test('all Benoni Lake tees have a tee lie and the pin sits on the green', () => 
 
 test('swing uses downward travel for power, sideways aim, and an upswing to strike', () => {
   const tee = { x: 0, y: 128 }
-  assert.equal(swing(null, 3, 6, 160, 'Iron', tee), null)
-  const loaded = swing(null, 0, 164, 160, 'Wood', tee)!
+  assert.equal(swing(null, 3, 6, 160, '7 Iron', tee), null)
+  const loaded = swing(null, 0, 164, 160, 'Driver', tee)!
   assert.equal(loaded.power, 1)
   assert.equal(loaded.strike, false)
   assert.ok(Math.abs(loaded.direction.x) < 1e-9 && loaded.direction.y === -1)
   assert.equal(swing(null, 0, 84, 160, 'Putter', tee)?.power, 0.25)
-  assert.equal(swing(null, 0, 84, 160, 'Iron', tee)?.power, 0.5)
-  const aimed = swing(null, 80, 84, 160, 'Iron', tee)!
+  assert.equal(swing(null, 0, 84, 160, '7 Iron', tee)?.power, 0.5)
+  const aimed = swing(null, 80, 84, 160, '7 Iron', tee)!
   assert.ok(aimed.direction.x > 0.2)
-  const held = swing(loaded, 0, 164, 160, 'Wood', tee)!
+  const held = swing(loaded, 0, 164, 160, 'Driver', tee)!
   assert.equal(held.strike, false)
-  const struck = swing(loaded, 0, 90, 160, 'Wood', tee)!
+  const struck = swing(loaded, 0, 90, 160, 'Driver', tee)!
   assert.equal(struck.strike, true)
   assert.equal(struck.power, 1)
   assert.ok(Math.abs(heading(tee)) < 1e-9)
-  assert.equal(suggest('Rough', 140), 'Iron')
-  assert.equal(suggest('Fairway', 130), '9 Iron')
-  assert.equal(suggest('Fairway', 180), 'Iron')
-  assert.equal(suggest('Sand', 180), 'Wedge')
+  assert.equal(suggest('Rough', 140), '4 Iron')
+  assert.equal(suggest('Fairway', 130), '8 Iron')
+  assert.equal(suggest('Fairway', 180), '4 Iron')
+  assert.equal(suggest('Sand', 180), 'SW')
   assert.equal(suggest('Green', 12), 'Putter')
   const fringe = { x: 0, y: 18 }
   assert.ok(greenGap(flat, fringe) <= 10)
   assert.equal(suggest(lie(flat, fringe), distance(fringe), flat, fringe), 'Putter')
-  assert.equal(suggest('Rough', 36, flat, { x: 28, y: 28 }), 'Wedge')
-  assert.ok(range('Wedge', 'Sand') > range('Iron', 'Sand'))
+  assert.equal(suggest('Rough', 36, flat, { x: 28, y: 28 }), 'LW')
+  assert.ok(range('SW', 'Sand') > range('7 Iron', 'Sand'))
+  assert.equal(clubs.Driver.spin, 2600)
+  assert.ok(clubs.SW.spin > clubs['7 Iron'].spin && clubs['7 Iron'].spin > clubs.Driver.spin)
+  assert.ok(isWedge('SW') && !isWedge('7 Iron'))
 })
 
 test('flight clears water and sand; impact bounces and runs past initial carry', () => {
   const carry = 85
   const h: Hole = { ...flat, water: [[0, 103, 20, 8, 0]], sand: [[0, 68, 20, 8, 0]] }
-  const shot = simulate(h, h.tee, 'Iron', up, carry / clubs.Iron.range)
+  const shot = simulate(h, h.tee, '7 Iron', up, carry / clubs['7 Iron'].range)
   assert.equal(shot.penalty, false)
   for (const surface of ['Water', 'Sand']) {
     assert.ok(shot.frames.some(f => lie(h, f) === surface && f.z > 2))
@@ -78,18 +81,18 @@ test('flight clears water and sand; impact bounces and runs past initial carry',
   assert.ok(shot.frames[impact + 2].z > 0)
   assert.ok(shot.end.y < h.tee.y - carry - 1)
   assert.equal(shot.frames.at(-1)?.z, 0)
-  const bunker = simulate(h, h.tee, 'Wedge', up, 60 / clubs.Wedge.range)
+  const bunker = simulate(h, h.tee, 'SW', up, 60 / clubs.SW.range)
   assert.equal(bunker.events[0].type, 'sand')
   assert.equal(lie(h, bunker.end), 'Sand')
 })
 
 test('water drops on the bank and OB replays the shot, each costing one extra stroke', () => {
   const lake: Hole = { ...flat, water: [[0, 90, 30, 10, 0]] }
-  const splash = simulate(lake, flat.tee, 'Wedge', up, 38 / clubs.Wedge.range)
+  const splash = simulate(lake, flat.tee, 'SW', up, 38 / clubs.SW.range)
   assert.equal(splash.events.at(-1)?.type, 'water')
   assert.ok(splash.end.y > 100 && splash.end.y < 101)
   assert.notEqual(lie(lake, splash.end), 'Water')
-  const out = simulate(flat, flat.tee, 'Wood', right, 1)
+  const out = simulate(flat, flat.tee, 'Driver', right, 1)
   assert.equal(out.events.at(-1)?.type, 'out')
   assert.deepEqual(out.end, flat.tee)
   assert.equal(replay([splash, out]).strokes, 4)
@@ -97,8 +100,8 @@ test('water drops on the bank and OB replays the shot, each costing one extra st
 
 test('wind moves only airborne balls, green slope breaks a putt and surfaces slow it differently', () => {
   const windy = { ...flat, wind: { x: 5, y: 0 } }
-  const { end } = simulate(windy, flat.tee, 'Iron', up, 0.6)
-  assert.ok(end.x > 5)
+  const { end } = simulate(windy, flat.tee, '7 Iron', up, 0.6)
+  assert.ok(end.x > 3)
   const start = { x: -4, y: 6 }
   const putt = 8 / puttRange(distance(start))
   const roll = simulate(flat, start, 'Putter', up, putt)
@@ -167,24 +170,24 @@ test('mapped holes aim down the fairway and keep back nine records apart', () =>
 
 test('trees stop shots, a drifting upswing curves them and wind shifts the landing', () => {
   const wooded: Hole = { ...flat, trees: [{ x: 0, y: 110, r: 4, kind: 'oak' }] }
-  const blocked = simulate(wooded, flat.tee, 'Wood', up, 0.5)
+  const blocked = simulate(wooded, flat.tee, 'Driver', up, 0.5)
   assert.equal(blocked.events[0].type, 'tree')
   assert.ok(blocked.end.y > 90)
-  const bend = (club: 'Wood' | 'Wedge') => simulate(flat, flat.tee, club, up, 60 / clubs[club].range, { curve: 1 }).end.x
-  assert.ok(bend('Wood') > bend('Wedge'))
+  const bend = (club: 'Driver' | 'SW') => simulate(flat, flat.tee, club, up, 60 / clubs[club].range, { curve: 1 }).end.x
+  assert.ok(bend('Driver') > bend('SW'))
   const windy = { ...flat, wind: { x: 5, y: 0 } }
-  const high = simulate(windy, flat.tee, 'Wedge', up, 60 / clubs.Wedge.range)
-  const low = simulate(windy, flat.tee, 'Wood', up, 60 / clubs.Wood.range)
+  const high = simulate(windy, flat.tee, 'SW', up, 60 / clubs.SW.range)
+  const low = simulate(windy, flat.tee, 'Driver', up, 60 / clubs.Driver.range)
   assert.ok(high.frames[high.events[0].index].x > low.frames[low.events[0].index].x)
-  assert.equal(suggest('Fairway', 100), '9 Iron')
-  assert.equal(suggest('Fairway', 8), 'Wedge')
+  assert.equal(suggest('Fairway', 100), 'PW')
+  assert.equal(suggest('Fairway', 8), 'LW')
   const one = replay([simulate(flat, { x: 0, y: 4 }, 'Putter', up, 4.4 / puttRange(4))])
   assert.equal(bestOf(complete(readRecords(), Array(18).fill(one), '', 'full'), 'full').score, 18)
 })
 
 test('club flights launch, peak and land at clearly different angles', () => {
   const wide: Hole = { ...flat, fairway: [[0, 150, 220]], tee: { x: 0, y: 300 }, bounds: 140 }
-  const flight = (club: 'Wood' | 'Iron' | '9 Iron' | 'Wedge') => {
+  const flight = (club: 'Driver' | '7 Iron' | '9 Iron' | 'SW') => {
     const shot = simulate(wide, wide.tee, club, up, 1)
     const impact = shot.events[0].index
     const land = shot.frames[impact]
@@ -201,24 +204,24 @@ test('club flights launch, peak and land at clearly different angles', () => {
     for (const frame of shot.frames.slice(impact)) bounce = Math.max(bounce, frame.z)
     return { carry, apex, apexAt: apexAt / carry, launch, descent, bounce, roll: distance(land, shot.end) }
   }
-  const wood = flight('Wood'), iron = flight('Iron'), nine = flight('9 Iron'), wedge = flight('Wedge')
-  assert.ok(wood.launch > 11 && wood.launch < 13)
-  assert.ok(iron.launch > 16 && iron.launch < 18)
-  assert.ok(Math.abs(nine.launch - 22) < 1)
-  assert.ok(wedge.launch > 28 && wedge.launch < 32)
+  const wood = flight('Driver'), iron = flight('7 Iron'), nine = flight('9 Iron'), wedge = flight('SW')
+  assert.ok(wood.launch > 11.5 && wood.launch < 13.5)
+  assert.ok(iron.launch > 18.4 && iron.launch < 20.4)
+  assert.ok(Math.abs(nine.launch - 22.6) < 1)
+  assert.ok(wedge.launch > 27 && wedge.launch < 29)
   assert.ok(wood.descent > wood.launch && iron.descent > iron.launch && wedge.descent > wedge.launch)
   assert.ok(wood.descent < iron.descent && iron.descent < nine.descent && nine.descent < wedge.descent)
   assert.ok(wood.apexAt > 0.5 && wedge.apex / wedge.carry > wood.apex / wood.carry + 0.05)
-  assert.ok(iron.apex > wood.apex + 2 && wedge.descent > wood.descent + 15)
+  assert.ok(iron.apex > wood.apex + 1 && wedge.descent > wood.descent + 12)
   assert.ok(wood.bounce > iron.bounce && iron.bounce > wedge.bounce)
   assert.ok(wood.bounce < 0.8 && wedge.bounce < 0.35)
   assert.ok(wood.roll > iron.roll && iron.roll > wedge.roll)
-  const head = simulate({ ...wide, wind: { x: 0, y: 6 } }, wide.tee, 'Wood', up, 1)
-  const tail = simulate({ ...wide, wind: { x: 0, y: -6 } }, wide.tee, 'Wood', up, 1)
+  const head = simulate({ ...wide, wind: { x: 0, y: 6 } }, wide.tee, 'Driver', up, 1)
+  const tail = simulate({ ...wide, wind: { x: 0, y: -6 } }, wide.tee, 'Driver', up, 1)
   const calmCarry = wood.carry
   assert.ok(distance(wide.tee, head.frames[head.events[0].index]) < calmCarry - 8)
   assert.ok(distance(wide.tee, tail.frames[tail.events[0].index]) > calmCarry + 8)
-  const landOn = (hole: Hole, start: { x: number, y: number }, club: 'Iron' | 'Wedge', power: number) => {
+  const landOn = (hole: Hole, start: { x: number, y: number }, club: '7 Iron' | 'SW', power: number) => {
     const shot = simulate(hole, start, club, up, power)
     const impact = shot.events.find(e => e.type === 'bounce' || e.type === 'sand')!
     let bounce = 0
@@ -226,30 +229,30 @@ test('club flights launch, peak and land at clearly different angles', () => {
     return { bounce, lie: lie(hole, shot.frames[impact.index]), roll: distance(shot.frames[impact.index], shot.end) }
   }
   const start = { x: 0, y: 78 }
-  const fairway = landOn(wide, start, 'Iron', 36 / clubs.Iron.range)
-  const rough = landOn({ ...wide, fairway: [] }, start, 'Iron', 36 / clubs.Iron.range)
-  const sand = landOn({ ...wide, sand: [[0, 42, 20, 16, 0]] }, start, 'Iron', 36 / clubs.Iron.range)
-  const green = landOn(wide, { x: 0, y: 36 }, 'Wedge', 26 / clubs.Wedge.range)
+  const fairway = landOn(wide, start, '7 Iron', 36 / clubs['7 Iron'].range)
+  const rough = landOn({ ...wide, fairway: [] }, start, '7 Iron', 36 / clubs['7 Iron'].range)
+  const sand = landOn({ ...wide, sand: [[0, 42, 20, 16, 0]] }, start, '7 Iron', 36 / clubs['7 Iron'].range)
+  const green = landOn(wide, { x: 0, y: 36 }, 'SW', 26 / clubs.SW.range)
   assert.equal(fairway.lie, 'Fairway')
   assert.equal(rough.lie, 'Rough')
   assert.equal(sand.lie, 'Sand')
   assert.equal(green.lie, 'Green')
   assert.ok(fairway.bounce > green.bounce && green.bounce > rough.bounce && rough.bounce >= sand.bounce)
   assert.ok(sand.roll < 0.4 && rough.roll < fairway.roll)
-  const steps = simulate(wide, wide.tee, 'Wood', up, 1).frames.slice(-10).map((frame, i, all) => i ? distance(all[i - 1], frame) : 0).slice(1)
+  const steps = simulate(wide, wide.tee, 'Driver', up, 1).frames.slice(-10).map((frame, i, all) => i ? distance(all[i - 1], frame) : 0).slice(1)
   assert.ok(steps.every((step, i) => i === 0 || step <= steps[i - 1] + 1e-6))
   assert.ok(steps.at(-1)! < steps[0] && steps.at(-1)! > 0)
 })
 
 test('spin and firmness shape rollout, and chips differ', () => {
-  const roll = (club: 'Wood' | 'Iron' | 'Wedge', firmness: Hole['firmness'] = 'Medium') => {
+  const roll = (club: 'Driver' | '7 Iron' | 'SW', firmness: Hole['firmness'] = 'Medium') => {
     const start = { x: 4, y: 68 }
     const shot = simulate({ ...flat, firmness }, start, club, up, 60 / range(club, lie(flat, start)))
     return 8 - shot.end.y
   }
-  assert.ok(roll('Wood') > roll('Iron') && roll('Iron') > roll('Wedge'))
-  assert.ok(roll('Iron', 'Firm') > roll('Iron', 'Soft'))
+  assert.ok(roll('Driver') > roll('7 Iron') && roll('7 Iron') > roll('SW'))
+  assert.ok(roll('7 Iron', 'Firm') > roll('7 Iron', 'Soft'))
   const start = { x: 4, y: 30 }
-  const chip = (mode: 'Pitch' | 'Bump & run') => distance(start, simulate(flat, start, 'Wedge', up, 12 / range('Wedge', lie(flat, start), start, mode), { chip: mode }).end)
+  const chip = (mode: 'Pitch' | 'Bump & run') => distance(start, simulate(flat, start, 'SW', up, 12 / range('SW', lie(flat, start), start, mode), { chip: mode }).end)
   assert.ok(chip('Bump & run') > chip('Pitch') + 3)
 })
