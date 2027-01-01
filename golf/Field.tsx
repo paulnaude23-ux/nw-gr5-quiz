@@ -252,13 +252,16 @@ export function Field(props: Props) {
         ball = along(flying.path, flyEase((now - flying.start) / flying.duration))
       }
       const target = flying ? flyCamera(flying.path, (now - flying.start) / flying.duration, flying.kind, h) : address(start, h, chosen)
-      // Hold on the finish, then follow the ball the way a broadcast camera does.
-      const finishHold = playing ? follow(playing.shot.club) * 0.78 : 0
-      if (playing && club !== 'Putter' && now >= playing.startTime + finishHold) {
-        target.x = ball.x
-        target.y = ball.y
-        target.lift = ball.z * 0.84
-        target.back = Math.max(target.back, 22 + ball.z * 1.6)
+      // Stay low behind the tee so the ball and tracer climb the hole, with the club still in frame.
+      if (playing && club !== 'Putter' && now >= playing.startTime) {
+        const alongShot = playing.shot.frames[Math.min(12, playing.shot.frames.length - 1)]
+        target.yaw = heading(start, h, alongShot)
+        target.low = 0
+        target.x = start.x
+        target.y = start.y
+        target.lift = ball.z > 0.4 ? 0.15 : 0.35
+        target.back = Math.max(target.back, ball.z > 1 ? 12 : 9)
+        if (ball.z > 0.12) pose.alpha = 1
       }
       chase(camera, target, flying || reduced || aim ? 1 : 1 - Math.exp(-dt * 8))
       if (detailAt !== start) {
@@ -274,7 +277,7 @@ export function Field(props: Props) {
       if (spraySoon.current) { spray = 0.01; spraySoon.current = false }
       else if (spray > 0) spray = Math.min(1.01, spray + dt * 1.55)
       if (marksSoon.current) { marks.push(marksSoon.current); marksSoon.current = null }
-      const horizon = (0.30 + 0.08 * camera.low) * 100
+      const horizon = (0.27 + 0.08 * camera.low) * 100
       ground.current!.style.clipPath = `inset(${horizon.toFixed(2)}% 0 0)`
       const skyHeight = `${(horizon + 0.4).toFixed(2)}%`
       if (sky.current!.style.height !== skyHeight) {

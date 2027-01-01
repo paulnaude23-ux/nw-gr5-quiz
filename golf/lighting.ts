@@ -13,17 +13,17 @@ export type Light = {
 }
 
 export const lights: Record<Daytime, Light> = {
-  Morning: { name: 'Morning', sky: ['#6fb3e6', '#b9e0f2', '#fff1d6'], sun: { x: 0.78, y: 0.62, r: 34, color: '#fffbe8', glow: '#fff3c8' },
-    tint: '#fff4dc1f', haze: '#e8f4f2', shadow: 1.3, hills: ['#8fb3c4', '#4f8a86'], cloud: '#ffffff' },
-  Midday: { name: 'Midday', sky: ['#3f9be6', '#86cdf2', '#e6f6e8'], sun: { x: 0.62, y: 0.22, r: 26, color: '#ffffff', glow: '#fffbe0' },
-    tint: '#ffffff00', haze: '#d6ecf0', shadow: 0.8, hills: ['#7fa8c4', '#3f7f7a'], cloud: '#ffffff' },
-  'Golden hour': { name: 'Golden hour', sky: ['#5d8fc9', '#f0c27a', '#ffe0a0'], sun: { x: 0.22, y: 0.74, r: 44, color: '#fff1b8', glow: '#ffc864' },
-    tint: '#ffb3472e', haze: '#f6d9a6', shadow: 2.1, hills: ['#c9a07a', '#7a7a5a'], cloud: '#ffe7c2' },
-  Sunset: { name: 'Sunset', sky: ['#3f4f8f', '#d9786a', '#ffb36b'], sun: { x: 0.3, y: 0.86, r: 50, color: '#ffd08a', glow: '#ff8a4a' },
-    tint: '#ff8a5a22', haze: '#f0a98a', shadow: 2.5, hills: ['#9a6f86', '#5a4f6a'], cloud: '#ffc2a8' },
+  Morning: { name: 'Morning', sky: ['#3d8fd4', '#8ec8ea', '#f4f7e8'], sun: { x: 0.78, y: 0.42, r: 28, color: '#fffef6', glow: '#fff6d2' },
+    tint: '#fff8e814', haze: '#e7f3ef', shadow: 1.15, hills: ['#8eafb8', '#3f7a52'], cloud: '#ffffff' },
+  Midday: { name: 'Midday', sky: ['#3d96dc', '#86c8f0', '#e7f4ea'], sun: { x: 0.7, y: 0.18, r: 22, color: '#ffffff', glow: '#fffbe8' },
+    tint: '#ffffff00', haze: '#dceef2', shadow: 0.75, hills: ['#7eabc0', '#3d7a4c'], cloud: '#ffffff' },
+  'Golden hour': { name: 'Golden hour', sky: ['#4f86c4', '#efc27e', '#ffe3a8'], sun: { x: 0.22, y: 0.62, r: 36, color: '#fff4c4', glow: '#ffd27a' },
+    tint: '#ffb34722', haze: '#f3dfb4', shadow: 1.7, hills: ['#c4a888', '#5f7a4a'], cloud: '#fff1d4' },
+  Sunset: { name: 'Sunset', sky: ['#3a5088', '#d98472', '#ffc07a'], sun: { x: 0.3, y: 0.78, r: 40, color: '#ffd8a0', glow: '#ff9a58' },
+    tint: '#ff8a5a18', haze: '#f0b498', shadow: 2.1, hills: ['#8d7388', '#4e5a62'], cloud: '#ffd0bc' },
 }
 
-const order: Daytime[] = ['Golden hour', 'Morning', 'Midday', 'Sunset']
+const order: Daytime[] = ['Midday', 'Morning', 'Midday', 'Golden hour']
 export const lightOf = (h: Hole) => lights[order[(h.map ? h.map.number - 1 : Math.round(h.tee.y)) % 4]]
 
 export function skyline(canvas: HTMLCanvasElement, h: Hole) {
@@ -50,12 +50,16 @@ export function skyline(canvas: HTMLCanvasElement, h: Hole) {
   c.beginPath()
   c.arc(sx, sy, light.sun.r, 0, Math.PI * 2)
   c.fill()
-  c.fillStyle = light.cloud + 'b0'
-  for (let i = 0; i < 5; i++) {
-    const x = rand() * w, y = 90 + rand() * 220, s = 0.6 + rand() * 0.8
-    for (const [dx, dy, r] of [[-50, 8, 30], [0, -8, 42], [48, 6, 32]]) {
+  for (let i = 0; i < 6; i++) {
+    const x = rand() * w, y = 60 + rand() * 170, s = 0.6 + rand() * 0.85
+    for (const [dx, dy, r] of [[-58, 10, 28], [-18, -10, 40], [22, -4, 46], [62, 8, 30]] as const) {
+      const puff = c.createRadialGradient(x + dx * s, y + dy * s, r * 0.2 * s, x + dx * s, y + dy * s, r * 1.5 * s)
+      puff.addColorStop(0, light.cloud + 'f2')
+      puff.addColorStop(0.55, light.cloud + '99')
+      puff.addColorStop(1, light.cloud + '00')
+      c.fillStyle = puff
       c.beginPath()
-      c.ellipse(x + dx * s, y + dy * s, r * 1.6 * s, r * 0.55 * s, 0, 0, Math.PI * 2)
+      c.ellipse(x + dx * s, y + dy * s, r * 1.55 * s, r * 0.7 * s, 0, 0, Math.PI * 2)
       c.fill()
     }
   }
@@ -95,13 +99,13 @@ export function skyline(canvas: HTMLCanvasElement, h: Hole) {
       c.stroke()
     }
   }
-  ridge(450, 12, light.hills[1], rand() * 6)
-  c.fillStyle = light.hills[1]
-  for (let x = 0; x < w; x += 18 + rand() * 30) {
-    const y = 452 + rand() * 20, r = 8 + rand() * 12
+  ridge(448, 10, light.hills[1], rand() * 6)
+  for (let x = -10; x < w + 10; x += 11 + rand() * 16) {
+    const y = 456 + rand() * 16, tall = 22 + rand() * 28, wide = 10 + rand() * 12
+    c.fillStyle = rand() > 0.45 ? light.hills[1] : '#2f6840'
     c.beginPath()
-    c.ellipse(x, y - r, r * 1.5, r * 0.6, 0, 0, Math.PI * 2)
+    c.ellipse(x, y - tall * 0.55, wide, tall * 0.62, 0, 0, Math.PI * 2)
     c.fill()
-    c.fillRect(x - 1.5, y - r, 3, r + 20)
+    c.fillRect(x - 1.4, y - tall * 0.2, 2.8, tall * 0.35)
   }
 }
