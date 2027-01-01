@@ -126,6 +126,22 @@ h1 span:nth-child(2) { color: var(--sun); font-size: 1.19em; margin-left: -.018e
 }
 .start .action { justify-content: space-between; padding: 0 7%; }
 .start svg { width: 1em; height: 1em; }
+.venues {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 24px;
+  background: #09392ee6;
+}
+.venues button {
+  flex: 1;
+  padding: 7px 8px;
+  border-radius: 18px;
+  color: var(--cream);
+  font-size: clamp(13px, calc(1.9 * var(--vh)), 16px);
+  white-space: nowrap;
+}
+.venues button[aria-pressed='true'] { background: var(--sun); color: var(--pine); }
 .course {
   display: flex;
   align-items: center;
@@ -306,7 +322,9 @@ th { font-weight: 960; }
 :where(.wide-short) .records { padding: 6px 0; margin-top: 3px; }
 :where(.wide-short) .start:has(.resume) { width: min(92%, 480px); grid-template-columns: 1fr 1fr; gap: 8px; }
 :where(.wide-short) .start:has(.resume) .action { min-height: calc(11 * var(--vh)); padding: 0 5%; white-space: nowrap; }
-:where(.wide-short) .start:has(.resume) :is(.course, .records) { grid-column: 1 / -1; justify-self: center; width: 290px; }
+:where(.wide-short) .start:has(.resume) :is(.venues, .course, .records) { grid-column: 1 / -1; justify-self: center; width: 290px; }
+:where(.wide-short) .venues button { padding: 4px 6px; font-size: 12px; }
+:where(.short) .venues button { padding: 5px 6px; }
 :where(.wide-short) .side, :where(.wide-short) .map { top: var(--top); }
 :where(.wide-short) .side { left: var(--left); }
 :where(.wide-short) .map { right: var(--right); }
