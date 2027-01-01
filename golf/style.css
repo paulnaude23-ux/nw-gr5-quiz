@@ -52,8 +52,8 @@ button:disabled { cursor: default; }
 svg { stroke-width: 2.5; flex-shrink: 0; }
 .poster, .field { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
 .sky, .ground { position: absolute; inset: 0; z-index: -2; pointer-events: none; }
-.sky { width: 100%; height: 27.4%; box-shadow: 0 -100px 0 0 var(--sky, #2d86d4); }
-.ground { background: #2a6436; clip-path: inset(27% 0 0); overflow: hidden; }
+.sky { width: 100%; height: 30.4%; box-shadow: 0 -100px 0 0 var(--sky, #3d96dc); }
+.ground { background: #3a7040; clip-path: inset(30% 0 0); overflow: hidden; }
 .ground canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .ground::after {
   content: "";

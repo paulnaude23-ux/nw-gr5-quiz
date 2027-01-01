@@ -248,75 +248,106 @@ function cross(a: V3, b: V3): V3 {
 const faceAt = -1.25
 const hands: V3 = [-5.4, -1.3, 11]
 
+const alongShaft = (from: V3, to: V3, t: number): V3 =>
+  [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t]
+
 function clubModel(name: Club): Face[] {
   const faces: Face[] = []
   let heel: V3
   if (clubs[name].wood) {
-    // Rounded driver head: flat face toward the target, crown bulging back.
+    // Driver stays the biggest head. Fairway woods are shorter and rounder.
+    const fairway = name !== 'Driver'
+    const depth = fairway ? 2.45 : 3.2
+    const wide = fairway ? 1.85 : 2.28
+    const tall = fairway ? 0.82 : 1.02
     const rings: V3[][] = []
-    for (let k = 0; k <= 14; k++) {
-      const t = k / 14
-      const back = t * 3.15
-      const w = 2.35 * Math.sqrt(Math.max(0.05, 1 - t * t * 0.92))
-      const h = 1.05 * (1 - t * 0.48)
-      rings.push(Array.from({ length: 22 }, (_, i): V3 => {
-        const a = i / 22 * Math.PI * 2
-        return [0.2 + Math.cos(a) * w, faceAt - back, 0.92 + Math.sin(a) * h]
+    for (let k = 0; k <= 16; k++) {
+      const t = k / 16
+      const back = t * depth
+      const w = wide * Math.sqrt(Math.max(0.04, 1 - t * t * 0.9))
+      const h = tall * (1 - t * 0.42)
+      rings.push(Array.from({ length: 24 }, (_, i): V3 => {
+        const a = i / 24 * Math.PI * 2
+        // Flatten the sole and keep the crown round.
+        const lift = Math.sin(a) < 0 ? Math.sin(a) * h * 0.72 : Math.sin(a) * h
+        return [0.15 + Math.cos(a) * w, faceAt - back, 0.78 + lift]
       }))
     }
-    solid(faces, rings, '#14181d', 0.82)
-    faces.push({ points: rings[0].map(([x, f, u]): V3 => [x, f + 0.04, u]), color: rgb('#e7eef2'), shine: 0.9 })
-    // A bright leading edge so the face still reads when the crown is seen from above.
-    faces.push({ points: rings[0].filter((_, i) => i <= 6 || i >= 16).map(([x, f, u]): V3 => [x, f + 0.06, u + 0.08]), color: rgb('#f4f8fb'), shine: 0.7 })
-    for (let g = 0; g < 6; g++) {
-      const u = 0.38 + g * 0.2
-      faces.push({ points: [[-1.35, faceAt + 0.05, u], [1.7, faceAt + 0.05, u], [1.7, faceAt + 0.05, u + 0.045], [-1.35, faceAt + 0.05, u + 0.045]], color: rgb('#8e9aa3'), shine: 0.25 })
+    solid(faces, rings, '#1a1f26', 0.78)
+    // Sole plate reads as a lighter metal edge under the crown.
+    faces.push({ points: rings[Math.floor(rings.length * 0.35)].filter((_, i) => i >= 12).map(([x, f, u]): V3 => [x, f, u - 0.02]), color: rgb('#8b97a0'), shine: 0.55 })
+    faces.push({ points: rings[0].map(([x, f, u]): V3 => [x * 0.98, f + 0.05, 0.78 + (u - 0.78) * 0.96]), color: rgb('#e8eef2'), shine: 0.95 })
+    for (let g = 0; g < 8; g++) {
+      const u = 0.28 + g * 0.14
+      faces.push({ points: [[-1.15, faceAt + 0.07, u], [1.45, faceAt + 0.07, u], [1.45, faceAt + 0.07, u + 0.03], [-1.15, faceAt + 0.07, u + 0.03]], color: rgb('#7d8b96'), shine: 0.2 })
     }
-    faces.push({ points: [[0.02, faceAt - 0.08, 1.92], [0.28, faceAt - 0.08, 1.92], [0.26, faceAt - 1.55, 1.72], [0.04, faceAt - 1.55, 1.72]], color: rgb('#f7fbff'), shine: 0.2 })
-    heel = [-1.95, faceAt - 0.35, 1.35]
+    faces.push({ points: [[-0.06, faceAt - 0.12, 1.72], [0.14, faceAt - 0.12, 1.72], [0.12, faceAt - 1.35, 1.58], [-0.04, faceAt - 1.35, 1.58]], color: rgb('#f4f7fa'), shine: 0.25 })
+    heel = [fairway ? -1.55 : -1.85, faceAt - 0.32, 1.22]
   } else if (name === 'Putter') {
-    const box = (x0: number, x1: number, f0: number, f1: number, u0: number, u1: number, color: string) => {
+    const box = (x0: number, x1: number, f0: number, f1: number, u0: number, u1: number, color: string, shine = 0.45) => {
       const ring = (u: number): V3[] => [[x0, f0, u], [x1, f0, u], [x1, f1, u], [x0, f1, u]]
-      solid(faces, [ring(u0), ring(u1)], color, 0.4)
+      solid(faces, [ring(u0), ring(u1)], color, shine)
     }
-    box(-2.2, 2.4, faceAt - 1.2, faceAt, 0.05, 1.05, '#cfd9e0')
-    box(-1.4, 1.6, faceAt - 2.4, faceAt - 1.15, 0.05, 0.65, '#9fb0bc')
-    box(-2.1, 2.3, faceAt - 1.23, faceAt - 1.18, 0.28, 0.8, '#e55b36')
-    faces.push({ points: [[-0.12, faceAt - 0.05, 1.07], [0.12, faceAt - 0.05, 1.07], [0.12, faceAt - 1.15, 1.07], [-0.12, faceAt - 1.15, 1.07]], color: rgb('#e55b36'), shine: 0 })
-    heel = [-1.85, faceAt - 0.45, 1.05]
+    box(-2.15, 2.25, faceAt - 1.15, faceAt, 0.04, 0.98, '#c5d0d8', 0.7)
+    box(-1.35, 1.5, faceAt - 2.35, faceAt - 1.1, 0.04, 0.58, '#8ea0ac', 0.4)
+    faces.push({ points: [[-1.7, faceAt + 0.03, 0.22], [1.8, faceAt + 0.03, 0.22], [1.8, faceAt + 0.03, 0.78], [-1.7, faceAt + 0.03, 0.78]], color: rgb('#f4f7f8'), shine: 0.35 })
+    faces.push({ points: [[-0.08, faceAt - 0.04, 1.0], [0.08, faceAt - 0.04, 1.0], [0.08, faceAt - 1.1, 1.0], [-0.08, faceAt - 1.1, 1.0]], color: rgb('#e23d2a'), shine: 0 })
+    heel = [-1.7, faceAt - 0.4, 0.98]
   } else {
-    const loft = 0.35 + clubs[name].loft / 48
-    const tall = 1.7 + clubs[name].loft / 55
-    // Blade sections from heel to toe; the face leans back with loft.
+    const loft = 0.32 + clubs[name].loft / 46
+    const tall = 1.55 + clubs[name].loft / 52
+    const wedge = clubs[name].loft >= 46
+    // Blade sections from heel to toe. The face leans back with loft.
     const lean = (u: number) => faceAt - loft * u / tall
+    const profile = (x: number) => {
+      const t = Math.max(0, Math.min(1, (x + 1.85) / 4.15))
+      return tall * (0.62 + Math.sin(t * Math.PI) * 0.34)
+    }
     const backAt = (u: number, top: number) => {
-      const k = Math.max(0, (u - 0.5) / (top - 0.5))
-      return (faceAt - 0.8) + (lean(top) - 0.22 - (faceAt - 0.8)) * k
+      const k = Math.max(0, (u - 0.42) / Math.max(0.2, top - 0.42))
+      return (faceAt - (wedge ? 1.05 : 0.82)) + (lean(top) - 0.18 - (faceAt - (wedge ? 1.05 : 0.82))) * k
     }
-    const section = (x: number, top: number): V3[] => [
-      [x, faceAt, 0.05],
-      [x, lean(top), top],
-      [x, lean(top) - 0.22, top],
-      [x, faceAt - 0.8, 0.5],
-      [x, faceAt - 0.9, 0.05],
-    ]
-    const xs = [-1.9, 2.0, 2.3]
-    const tops = [0.58, 1, 0.84].map(t => t * tall)
-    solid(faces, xs.map((x, i) => section(x, tops[i])), '#d5e0e6', 0.62)
-    // Cavity on the back of the blade, facing the camera.
+    const section = (x: number): V3[] => {
+      const top = profile(x)
+      return [
+        [x, faceAt, 0.04],
+        [x, lean(top), top],
+        [x, lean(top) - 0.16, top - 0.02],
+        [x, faceAt - (wedge ? 1.02 : 0.78), 0.46],
+        [x, faceAt - (wedge ? 1.12 : 0.88), 0.04],
+      ]
+    }
+    const xs = [-1.85, -1.15, -0.35, 0.5, 1.25, 1.9, 2.2]
+    solid(faces, xs.map(section), wedge ? '#cfd8de' : '#d7e1e7', 0.72)
     const at = (x: number, k: number): V3 => {
-      const top = tops[0] + (tops[1] - tops[0]) * (x - xs[0]) / (xs[1] - xs[0])
-      const u = 0.5 + (top - 0.5) * k
-      return [x, backAt(u, top) - 0.12, u]
+      const top = profile(x)
+      const u = 0.46 + (top - 0.46) * k
+      return [x, backAt(u, top) - 0.08, u]
     }
-    faces.push({ points: [at(-1.35, 0.22), at(1.85, 0.22), at(1.7, 0.72), at(-1.2, 0.72)], color: rgb('#6d808c'), shine: 0.28 })
-    heel = [-1.95, faceAt - 0.3, 1.0]
+    // Cavity, a brighter top line, and a polished sole.
+    faces.push({ points: [at(-1.25, 0.18), at(1.7, 0.18), at(1.55, 0.7), at(-1.1, 0.7)], color: rgb(wedge ? '#7d8d98' : '#6a7d8a'), shine: 0.32 })
+    faces.push({ points: [at(-1.15, 0.78), at(1.62, 0.82), at(1.55, 0.92), at(-1.05, 0.9)], color: rgb('#f2f6f8'), shine: 0.8 })
+    faces.push({ points: [[-1.7, faceAt - 0.02, 0.04], [2.05, faceAt - 0.02, 0.04], [2.0, faceAt - 0.7, 0.02], [-1.65, faceAt - 0.7, 0.02]], color: rgb('#eef3f6'), shine: 0.85 })
+    for (let g = 0; g < (wedge ? 9 : 7); g++) {
+      const u = 0.28 + g * (wedge ? 0.14 : 0.16)
+      const f = lean(u) + 0.03
+      faces.push({ points: [[-1.35, f, u], [1.7, f, u], [1.7, f, u + 0.028], [-1.35, f, u + 0.028]], color: rgb('#8b9aa4'), shine: 0.15 })
+    }
+    heel = [-1.9, faceAt - 0.28, 0.92]
   }
-  const hosel: V3 = [heel[0] - 0.35, heel[1] + 0.05, heel[2] + 1.1]
-  rod(faces, heel, hosel, 0.32, 0.2, '#b8c6d0')
-  const gripAt: V3 = [hands[0] + (hosel[0] - hands[0]) * 0.24, hands[1] + (hosel[1] - hands[1]) * 0.24, hands[2] + (hosel[2] - hands[2]) * 0.24]
-  rod(faces, hosel, gripAt, 0.18, 0.22, '#e4edf2', 0.82)
-  rod(faces, gripAt, hands, 0.28, 0.32, '#1f2c36', 0.15)
+  const hosel: V3 = [heel[0] - 0.28, heel[1] + 0.04, heel[2] + 0.85]
+  rod(faces, heel, hosel, 0.26, 0.16, '#c5d2da', 0.7)
+  const gripAt = alongShaft(hosel, hands, 0.26)
+  const ferrule = alongShaft(hosel, gripAt, 0.07)
+  rod(faces, hosel, ferrule, 0.15, 0.145, '#f4f7f8', 0.35)
+  rod(faces, ferrule, gripAt, clubs[name].wood ? 0.12 : 0.11, 0.16, clubs[name].wood ? '#c9d4dc' : '#d5dee4', 0.88)
+  rod(faces, gripAt, hands, 0.24, 0.28, '#24313a', 0.12)
+  for (let i = 1; i <= 4; i++) {
+    const a = alongShaft(gripAt, hands, i * 0.16)
+    const b = alongShaft(gripAt, hands, i * 0.16 + 0.035)
+    rod(faces, a, b, 0.27, 0.27, '#3a4a54', 0.08)
+  }
+  rod(faces, alongShaft(gripAt, hands, 0.92), hands, 0.3, 0.26, '#1a242c', 0.1)
   return faces
 }
 
@@ -421,6 +452,21 @@ export function drawClub(c: Context, name: Club, x: number, y: number, size: num
     c.strokeStyle = f.fill
     c.fill()
     c.stroke()
+  }
+  // A crown highlight so the driver reads as a glossy head from behind.
+  if (clubs[name].wood && travel > -0.55) {
+    const [cx, cy] = screen(swing([0.35, faceAt - 1.15, 1.48]))
+    const shine = c.createRadialGradient(cx - size * 0.35, cy - size * 0.2, 0.5, cx, cy, size * 0.95)
+    shine.addColorStop(0, 'rgba(255,255,255,0.42)')
+    shine.addColorStop(0.45, 'rgba(210,220,228,0.12)')
+    shine.addColorStop(1, 'rgba(255,255,255,0)')
+    c.save()
+    c.beginPath()
+    c.ellipse(cx, cy, size * 1.05, size * 0.48, -0.35, 0, Math.PI * 2)
+    c.clip()
+    c.fillStyle = shine
+    c.fillRect(cx - size * 1.3, cy - size * 0.8, size * 2.6, size * 1.6)
+    c.restore()
   }
   c.restore()
 }

@@ -68,48 +68,110 @@ function inset(c: Context, r: Ring, color: string, width: number) {
 function paintMap(c: Context, m: CourseMap, rand: () => number) {
   const [l, t, r, b] = m.area
   for (const w of m.water) {
-    fillRings(c, [w], '#1b8eaa', '#3d6e34', 2.4)
-    inset(c, w, '#176f88', 11)
-    inset(c, w, '#1f97ad', 6)
-    inset(c, w, '#3eb8b4', 2.2)
+    fillRings(c, [w], '#2a6d84', '#6d8a4e', 2.8)
+    inset(c, w, '#1d556c', 12)
+    inset(c, w, '#2f7f96', 6.5)
+    inset(c, w, '#4aa3ad', 2.4)
+    c.save()
+    trace(c, [w])
+    c.clip()
+    c.globalAlpha = 0.18
+    c.fillStyle = '#d5f4f2'
+    const [x0, y0, x1, y1] = w.box
+    for (let i = 0; i < 18; i++) oval(c, '#e7fbff', x0 + rand() * (x1 - x0), y0 + rand() * (y1 - y0), 0.4 + rand() * 1.6, 0.12)
+    c.globalAlpha = 1
+    c.restore()
   }
-  fillRings(c, m.fairway, '#74b84a', '#4d8f3a', 5)
+  // A longer first cut sits between the fairway and the rough.
+  for (const f of m.fairway) {
+    trace(c, [f])
+    c.lineJoin = 'round'
+    c.strokeStyle = '#5a8c40'
+    c.lineWidth = 9
+    c.stroke()
+  }
+  fillRings(c, m.fairway, '#86b84e', '#6e9a40', 1.6)
   if (m.fairway.length) {
     c.save()
     trace(c, m.fairway)
     c.clip()
-    c.fillStyle = '#b6e07299'
-    for (let y = t; y < b; y += 14) c.fillRect(l, y, r - l, 7)
-    c.fillStyle = '#3d7a3494'
-    for (let y = t + 7; y < b; y += 14) c.fillRect(l, y, r - l, 7)
+    for (let y = t, band = 0; y < b; y += 8, band++) {
+      c.fillStyle = band % 2 ? '#c6e27a4a' : '#457a3468'
+      c.fillRect(l, y, r - l, 8)
+      c.fillStyle = band % 2 ? '#f4ffc828' : '#2a522018'
+      c.fillRect(l, y + 1.4, r - l, 1.2)
+    }
     c.restore()
-    for (const f of m.fairway) inset(c, f, '#86c456', 1.4)
+    for (const f of m.fairway) inset(c, f, '#97c85c', 1.1)
   }
-  fillRings(c, m.green, '#c3ea72', '#5eae46', 4.5)
-  for (const g of m.green) inset(c, g, '#a6dc60', 1)
-  fillRings(c, m.tees, '#67a848', '#4f8f3c', 2)
+  for (const g of m.green) {
+    trace(c, [g])
+    c.lineJoin = 'round'
+    c.strokeStyle = '#6aa344'
+    c.lineWidth = 5.2
+    c.stroke()
+  }
+  fillRings(c, m.green, '#b7dc70', '#7fb24c', 1.4)
+  for (const g of m.green) {
+    inset(c, g, '#c8e888', 1.4)
+    c.save()
+    trace(c, [g])
+    c.clip()
+    const [x0, y0, x1, y1] = g.box
+    for (let i = 0; i < 80; i++) oval(c, i % 2 ? '#e4f6a228' : '#5a9a3820', x0 + rand() * (x1 - x0), y0 + rand() * (y1 - y0), 0.35 + rand() * 0.8, 0.18)
+    c.restore()
+  }
+  fillRings(c, m.tees, '#7db552', '#5e9440', 1.6)
   for (const s of m.sand) paintBunker(c, s, rand)
 }
 
 function paintBunker(c: Context, s: Ring, rand: () => number) {
-  // A raised lip, a shaded inner edge, and fine rake lines.
-  fillRings(c, [s], '#f3d58a', '#d7b56a', 2.6)
-  inset(c, s, '#c4924a', 1.5)
-  inset(c, s, '#8d6230aa', 0.7)
+  // Pale sand, a grassy lip, a shaded inner wall, and fine rake marks.
+  fillRings(c, [s], '#d8c49a', '#8eab58', 3.4)
+  inset(c, s, '#c4a878', 2.1)
+  inset(c, s, '#8a684288', 0.85)
   c.save()
   trace(c, [s])
   c.clip()
   const [x0, y0, x1, y1] = s.box
-  c.strokeStyle = '#e7c57a'
-  c.lineWidth = 0.18
-  for (let y = y0; y < y1; y += 0.55) {
+  c.fillStyle = '#e4d2aa'
+  c.fillRect(x0, y0, x1 - x0, y1 - y0)
+  c.strokeStyle = '#cbb892'
+  c.lineWidth = 0.16
+  for (let y = y0; y < y1; y += 0.48) {
     c.beginPath()
     c.moveTo(x0, y)
-    for (let x = x0; x <= x1; x += 1.2) c.lineTo(x, y + Math.sin(x * 0.7 + y) * 0.08)
+    for (let x = x0; x <= x1; x += 1.1) c.lineTo(x, y + Math.sin(x * 0.85 + y * 1.4) * 0.1)
     c.stroke()
   }
-  for (let i = 0; i < 90; i++) oval(c, '#b7773444', x0 + rand() * (x1 - x0), y0 + rand() * (y1 - y0), 0.07)
+  const grains = Math.max(70, Math.round((x1 - x0) * (y1 - y0) * 1.4))
+  for (let i = 0; i < grains; i++) {
+    oval(c, i % 3 ? '#f4e8cc66' : '#a8885848', x0 + rand() * (x1 - x0), y0 + rand() * (y1 - y0), 0.05 + rand() * 0.07)
+  }
   c.restore()
+}
+
+function scatter(c: Context, h: Hole, rand: () => number, left: number, top: number, width: number, height: number, count: number, fine: boolean) {
+  c.lineCap = 'round'
+  for (let i = 0; i < count; i++) {
+    const x = left + rand() * width, y = top + rand() * height
+    const ground = lie(h, { x, y })
+    if (ground === 'Out' || ground === 'Water') continue
+    if (ground === 'Sand') {
+      oval(c, i % 2 ? '#f3e6c45a' : '#9d7a4c40', x, y, 0.04 + rand() * 0.06)
+      continue
+    }
+    const rough = ground === 'Rough'
+    const tight = ground === 'Green' || ground === 'Tee'
+    const blade = tight ? 0.07 + rand() * 0.12 : rough ? (fine ? 0.42 : 0.34) + rand() * (fine ? 0.5 : 0.4) : (fine ? 0.15 : 0.13) + rand() * 0.2
+    const lean = (rand() - 0.5) * (rough ? 0.38 : 0.12)
+    c.strokeStyle = rough ? (i % 3 ? '#e4f7a06a' : '#14382055') : tight ? (i % 2 ? '#f7ffd878' : '#35683055') : (i % 3 ? '#f0ffbc78' : '#1f4a2a4e')
+    c.lineWidth = rough ? (fine ? 0.055 : 0.07) : 0.04
+    c.beginPath()
+    c.moveTo(x, y)
+    c.quadraticCurveTo(x + lean * 0.45, y - blade * 0.55, x + lean, y - blade)
+    c.stroke()
+  }
 }
 
 // A compact rounded tee box with a feathered edge.
@@ -170,21 +232,20 @@ export function makeCourse(h: Hole) {
   canvas.height = height * density
   c.scale(density, density)
   c.translate(-left, -top)
-  c.fillStyle = '#2a6436'
+  c.fillStyle = '#3a6840'
   c.fillRect(left, top, width, height)
-  c.fillStyle = '#357a40'
+  c.fillStyle = '#46763e'
   c.fillRect(l, t, r - l, b - t)
+  for (let i = 0; i < 420; i++) {
+    const x = left + rand() * width, y = top + rand() * height
+    oval(c, i % 2 ? '#5a8c4630' : '#2f5a3030', x, y, 1.4 + rand() * 3.2, 0.7 + rand() * 1.6)
+  }
   c.strokeStyle = '#f8f6cc96'
   c.lineWidth = 0.42
   c.setLineDash([1.3, 1.3])
   c.strokeRect(l, t, r - l, b - t)
   c.setLineDash([])
   const spread = Math.min(2, Math.max(1, width * height / 90000))
-  for (let i = 0; i < 22000 * spread; i++) {
-    const x = left + rand() * width, y = top + rand() * height
-    const blade = 0.28 + rand() * 0.45
-    line(c, i % 3 ? '#e7f7a24d' : '#143c2848', 0.08, x, y, x + (rand() - 0.5) * 0.18, y - blade)
-  }
   surface(c, h, rand, width, height)
   const cache = new Map<string, [HTMLCanvasElement, HTMLCanvasElement]>()
   const sprite = (key: string, make: () => HTMLCanvasElement) => {
@@ -232,11 +293,7 @@ export function makeCourse(h: Hole) {
     props.push({ ...p, r: size, sprite: pair[0], dark: pair[1], tall: rock ? 1.33 : 2, tree: false })
     oval(c, '#0b3a2a33', p.x + size * 0.4, p.y + size * 0.2, size, size * 0.5)
   }
-  for (let i = 0; i < 28000 * spread; i++) {
-    const x = l + rand() * (r - l), y = t + rand() * (b - t)
-    c.fillStyle = i % 2 ? '#f0ffb466' : '#12382040'
-    c.fillRect(x, y, 0.06 + rand() * 0.1, 0.18 + rand() * 0.28)
-  }
+  scatter(c, h, rand, l, t, r - l, b - t, Math.round(26000 * spread), false)
   c.fillStyle = light.tint
   c.fillRect(left, top, width, height)
   c.globalCompositeOperation = 'destination-out'
@@ -297,7 +354,7 @@ function bankLife(h: Hole, rand: () => number) {
 }
 
 function paintDaily(c: Context, h: Hole, rand: () => number, width: number, height: number) {
-  for (const [color, growth] of [['#3d7a40', 5], ['#4a8c3c', 3], ['#5ea044', 0.6], ['#6aaf45', 0]] as const) {
+  for (const [color, growth] of [['#5f8f42', 6.2], ['#74a848', 3.4], ['#86b84e', 0]] as const) {
     for (const [x, y, r] of h.fairway) oval(c, color, x, y, r + growth)
   }
   c.save()
@@ -307,38 +364,38 @@ function paintDaily(c: Context, h: Hole, rand: () => number, width: number, heig
     c.arc(x, y, r, 0, tau)
   }
   c.clip()
-  for (let i = -100; i < height; i += 11) {
-    c.fillStyle = i % 22 === 0 ? '#9ad46388' : '#3a723088'
-    c.fillRect(-width, i, width * 2, 5.5)
+  for (let i = -100, band = 0; i < height; i += 8, band++) {
+    c.fillStyle = band % 2 ? '#c6e27a4a' : '#457a3468'
+    c.fillRect(-width, i, width * 2, 8)
   }
   c.restore()
   for (const [x, y, rx, ry, a] of h.sand) {
-    oval(c, '#d7b56a', x, y, rx + 0.85, ry + 0.85, a)
-    oval(c, '#f3d58a', x, y, rx + 0.35, ry + 0.35, a)
-    oval(c, '#c4924a', x, y, rx, ry, a)
-    oval(c, '#ffe09a', x, y + 0.28, rx - 0.55, ry - 0.7, a)
+    oval(c, '#8eab58', x, y, rx + 1.15, ry + 1.15, a)
+    oval(c, '#c4a878', x, y, rx + 0.45, ry + 0.45, a)
+    oval(c, '#e4d2aa', x, y, rx, ry, a)
+    oval(c, '#f0e2c0', x, y + 0.2, rx - 0.7, ry - 0.8, a)
     c.save()
-    clipOval(c, [x, y, rx - 0.4, ry - 0.4, a])
-    c.strokeStyle = '#e7c57a'
+    clipOval(c, [x, y, rx - 0.35, ry - 0.35, a])
+    c.strokeStyle = '#cbb892'
     c.lineWidth = 0.16
-    for (let i = -ry; i < ry; i += 0.55) {
+    for (let i = -ry; i < ry; i += 0.48) {
       c.beginPath()
       c.moveTo(x - rx, y + i)
-      c.lineTo(x + rx, y + i + 0.4)
+      for (let t = -rx; t <= rx; t += 1.1) c.lineTo(x + t, y + i + Math.sin(t * 0.8 + i) * 0.1)
       c.stroke()
     }
-    for (let i = 0; i < 180; i++) oval(c, '#b7773444', x + (rand() - 0.5) * 30, y + (rand() - 0.5) * 37, 0.07)
+    for (let i = 0; i < 160; i++) oval(c, i % 2 ? '#f4e8cc66' : '#a8885848', x + (rand() - 0.5) * rx * 1.8, y + (rand() - 0.5) * ry * 1.8, 0.06)
     c.restore()
   }
   for (const [x, y, rx, ry, a] of h.water) {
-    oval(c, '#3d6e34', x, y, rx + 1.1, ry + 1.1, a)
-    oval(c, '#176f88', x, y, rx, ry, a)
-    oval(c, '#1f97ad', x, y, rx - 1.4, ry - 1.4, a)
-    oval(c, '#1b8eaa', x, y, rx - 4.2, ry - 4.2, a)
+    oval(c, '#6d8a4e', x, y, rx + 1.2, ry + 1.2, a)
+    oval(c, '#1d556c', x, y, rx, ry, a)
+    oval(c, '#2f7f96', x, y, rx - 1.5, ry - 1.5, a)
+    oval(c, '#3d92a4', x, y, rx - 4.2, ry - 4.2, a)
   }
-  oval(c, '#69b84a', 0, 1, 17.4, 14.4, green[4])
-  oval(c, '#aadd62', ...green)
-  oval(c, '#bae66f', 0, 1, 14.6, 11.6, green[4])
+  oval(c, '#6aa344', 0, 1, 18.2, 15.2, green[4])
+  oval(c, '#b7dc70', ...green)
+  oval(c, '#c8e888', 0, 1, 14.4, 11.4, green[4])
 }
 
 // A sharper patch of the course around the ball, laid over the atlas.
@@ -351,35 +408,22 @@ export function makeDetail(h: Hole, atlas: ReturnType<typeof makeCourse>, at: Po
   c.scale(density, density)
   c.translate(-left, -top)
   const [l, t, r, b] = area(h)
-  c.fillStyle = '#2a6436'
+  c.fillStyle = '#3a6840'
   c.fillRect(left, top, size, size)
-  c.fillStyle = '#357a40'
+  c.fillStyle = '#46763e'
   c.fillRect(l, t, r - l, b - t)
   c.strokeStyle = '#f8f6cc96'
   c.lineWidth = 0.42
   c.setLineDash([1.3, 1.3])
   c.strokeRect(l, t, r - l, b - t)
   c.setLineDash([])
-  for (let i = 0; i < 600; i++) {
-    const x = left + rand() * size, y = top + rand() * size
-    line(c, i % 2 ? '#d8f58a55' : '#163f2a48', 0.14, x, y, x + 0.22, y - 0.52)
-  }
   surface(c, h, rand, atlas.width, atlas.height)
   for (const p of atlas.props) {
     if (Math.abs(p.x - at.x) > size || Math.abs(p.y - at.y) > size) continue
     if (p.tree) treeShadow(c, atlas.light, p.x, p.y, p.r)
     else oval(c, '#0b3a2a33', p.x + p.r * 0.4, p.y + p.r * 0.2, p.r, p.r * 0.5)
   }
-  for (let i = 0; i < 22000; i++) {
-    const x = left + rand() * size, y = top + rand() * size
-    const blade = 0.18 + rand() * 0.42
-    c.strokeStyle = i % 3 ? '#f2ffc488' : '#143c2866'
-    c.lineWidth = 0.045
-    c.beginPath()
-    c.moveTo(x, y)
-    c.quadraticCurveTo(x + (rand() - 0.5) * 0.08, y - blade * 0.5, x + (rand() - 0.5) * 0.16, y - blade)
-    c.stroke()
-  }
+  scatter(c, h, rand, left, top, size, size, 32000, true)
   c.fillStyle = atlas.light.tint
   c.fillRect(left, top, size, size)
   c.globalCompositeOperation = 'destination-in'
@@ -550,7 +594,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
   const cup = project({ x: 0, y: 0 })
   const ground = project({ x: ball.x, y: ball.y })
   const center = project(ball)
-  const cutoff = Math.max(0.27 * height, horizon + height * 0.01)
+  const cutoff = Math.max(0.30 * height, horizon + height * 0.01)
   const screen = (p: ReturnType<typeof project>) => p.depth > 0 && p.y > cutoff && p.y < height
   const wx = Math.cos(camera.yaw) * h.wind.x + Math.sin(camera.yaw) * h.wind.y
   const wy = -Math.sin(camera.yaw) * h.wind.x + Math.cos(camera.yaw) * h.wind.y
@@ -558,10 +602,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
   // One shared enlargement keeps the ball and the cup in proportion.
   const stance = project(origin)
   const natural = ballRadius * Math.max(0.01, project(camera).scale)
-  const putting = camera.low > 0.5
-  const size = putting
-    ? Math.min(height * 0.02, width * 0.04, Math.max(7, natural))
-    : Math.min(height * 0.034, width * 0.068, Math.max(12, natural * 1.7))
+  const size = Math.min(height * 0.016, width * 0.032, Math.max(6.5, natural))
   const enlarge = size / natural
 
   const lakes: Oval[] = h.map
@@ -621,7 +662,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
 
   // Atmospheric haze toward the green.
   const haze = c.createLinearGradient(0, cutoff, 0, cutoff + height * 0.2)
-  haze.addColorStop(0, light.haze + 'b0')
+  haze.addColorStop(0, light.haze + '78')
   haze.addColorStop(1, light.haze + '00')
   c.fillStyle = haze
   c.fillRect(0, cutoff, width, height * 0.2)
@@ -857,7 +898,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
   let radius = trail.length ? Math.min(size * 1.7, Math.max(5.5, ballRadius * enlarge * center.scale * 1.35)) : Math.min(size * 1.55, ballRadius * enlarge * center.scale)
   const tee = surface === 'Tee' && !trail.length
   const dir = light.sun.x < 0.5 ? 1 : -1
-  let ballY = center.y - radius * (tee ? 1.7 : 1.15)
+  let ballY = center.y - radius * (tee ? 1.45 : 0.95)
   if (drop !== null) {
     // A little hop on the rim before the ball disappears.
     const hop = Math.abs(Math.sin(drop * Math.PI * 2)) * (1 - drop) * radius * 1.5
@@ -872,15 +913,11 @@ export function draw(c: Context, view: View, width: number, height: number) {
     oval(c, '#123a2666', ground.x + dir * radius * 0.4, ground.y, radius * 1.1 * shrink, radius * 0.35 * shrink)
     c.globalAlpha = 1
   }
-  const clubSize = putting
-    ? Math.min(size * 3.15, ballRadius * enlarge * stance.scale * 2.45)
-    : Math.min(size * 3.7, Math.max(size * 3.05, ballRadius * enlarge * stance.scale * 2.9))
-  const stanceY = stance.y - clubSize * (lie(h, origin) === 'Tee' ? 0.22 : 0.12)
+  const clubSize = Math.min(size * 2.7, ballRadius * enlarge * stance.scale * 2.05)
+  const stanceY = stance.y - clubSize * (lie(h, origin) === 'Tee' ? 0.42 : 0.28)
   const showClub = club && pose.alpha > 0.01 && stance.depth > 0
-  const swingX = stance.x - clubSize * (putting ? 0.72 : 1.02)
-  // At address the ball sits in front of the face. The head only covers it through impact.
-  const clubInFront = travel < -0.18
-  if (showClub && clubInFront) drawClub(c, club, swingX, stanceY, clubSize, travel, pose)
+  const swingX = stance.x - clubSize * 1.18
+  if (showClub && travel < -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, pose)
   if (drop === null || drop < 1) drawBall(c, drop === null ? center.x : cup.x, ballY, radius, tee)
   for (const mark of marks) {
     if (mark.kind !== 'crater') continue
@@ -893,7 +930,7 @@ export function draw(c: Context, view: View, width: number, height: number) {
     c.ellipse(p.x, p.y + radius * 0.7, s, s * 0.42, 0, 0, tau)
     c.stroke()
   }
-  if (showClub && !clubInFront) drawClub(c, club, swingX, stanceY, clubSize, travel, pose)
+  if (showClub && travel >= -0.02) drawClub(c, club, swingX, stanceY, clubSize, travel, pose)
   if (spray > 0 && spray < 1) {
     const p = project(origin)
     const count = Math.max(8, Math.round(18 * quality))
