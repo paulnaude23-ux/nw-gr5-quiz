@@ -210,14 +210,32 @@ export function createCourseWorld(canvas: HTMLCanvasElement, hole: Hole, quality
     const jy = shake * Math.cos(time * 201) * 0.01
     const ex = eye.x - sin * eye.back + jx
     const ey = eye.y + cos * eye.back + jy
-    const stand = terrainHeight(hole, ex, ey) + 1.48 + eye.lift * 0.42 + (1 - eye.low) * 0.18
-    camera.position.set(ex, stand, -ey)
+    // Address uses the original pulled-back pinhole. Flight and flyover keep the closer 3D follow camera.
+    const focal = Math.max(1, Math.min(height * 1.25, width * 1.12))
+    const skyline = height * (0.30 + 0.08 * eye.low) + shake * Math.cos(time * 201)
+    const ground = height < 680 ? height * 0.61 : height * 0.65
+    const altitude = (ground - skyline) * eye.back / focal + eye.lift
+    const addressStand = Math.max(terrainHeight(hole, eye.x, eye.y), terrainHeight(hole, ex, ey)) + altitude
+    const addressFov = THREE.MathUtils.radToDeg(2 * Math.atan((height / 2) / focal))
+    const followStand = terrainHeight(hole, ex, ey) + 1.48 + eye.lift * 0.42 + (1 - eye.low) * 0.18
     const ahead = eye.low ? 14 : 34
     const lx = eye.x + sin * ahead
     const ly = eye.y - cos * ahead
-    camera.lookAt(lx, terrainHeight(hole, lx, ly) + 0.15 + eye.lift * 0.35, -ly)
-    camera.fov = eye.low ? 44 : 48
+    const followLook = terrainHeight(hole, lx, ly) + 0.15 + eye.lift * 0.35
+    const followFov = eye.low ? 44 : 48
+    const roam = Math.min(1, Math.max(0, Math.max(eye.lift / 2, (eye.back - 12) / 8)))
+    const stand = addressStand + (followStand - addressStand) * roam
+    camera.position.set(ex, stand, -ey)
+    camera.up.set(0, 1, 0)
+    const lookX = ex + sin + (lx - (ex + sin)) * roam
+    const lookZ = -(ey - cos) + (-ly + (ey - cos)) * roam
+    camera.lookAt(lookX, stand + (followLook - stand) * roam, lookZ)
+    camera.fov = addressFov + (followFov - addressFov) * roam
+    camera.aspect = width / height
+    const hold = 1 - roam
+    camera.setViewOffset(width, height, -shake * Math.sin(time * 170) * hold, (height / 2 - skyline) * hold, width, height)
     camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
   }
 
   function frame(view: CourseView) {
@@ -289,13 +307,14 @@ export function createCourseWorld(canvas: HTMLCanvasElement, hole: Hole, quality
 
   function project(x: number, y: number, lift = 0) {
     const point = new THREE.Vector3(x, terrainHeight(hole, x, y) + lift, -y)
-    const dist = point.distanceTo(camera.position)
+    const local = point.clone().applyMatrix4(camera.matrixWorldInverse)
     point.project(camera)
+    const focal = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))
     return {
       x: (point.x * 0.5 + 0.5) * width,
       y: (-point.y * 0.5 + 0.5) * height,
       depth: point.z,
-      scale: height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.max(0.2, dist)),
+      scale: focal / Math.max(0.2, -local.z),
     }
   }
 
