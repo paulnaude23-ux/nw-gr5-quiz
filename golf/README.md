@@ -19,6 +19,13 @@ Hole files have no surveyed elevation grid, so the terrain mesh follows the hole
 layout and the green slope the putt already uses. Shot results stay on the same
 simulation. Menu · Graphics chooses Low, Medium or High, or Auto, which picks a
 level from the device. The sky uses a CC0 HDRI from Poly Haven.
+Ground colour, normals and roughness come from CC0 maps: ambientCG Grass001,
+Grass004, Grass006 and Ground054, and Poly Haven Clean Asphalt. The terrain
+shader blends those maps by surface, with soft mowing bands, a first-cut collar
+around fairways and greens, and wet bunker edges. Rough near the camera grows
+instanced grass that moves with the wind and fades into the texture. Water
+reflects the sky and foams at the shore. State Mines holes show a terraced mine
+dump behind the green.
 
 ## Swing skill
 

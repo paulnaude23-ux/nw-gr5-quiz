@@ -2,12 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { X } from 'lucide-react'
 import { distance, lie, type Hole, type Point } from './course'
 import { makeCourse, mapFrame, minimap, type Burst, type Mark } from './paint'
+import { drawBall, drawClub } from './sprites'
 import { address, chase } from './camera'
 import { createCourseWorld } from './world'
 import { clearOverlay, drawTempo } from './overlay'
 import type { Quality } from './quality'
 import { along, flyCamera, flyDuration, flyEase, holePath, swingPath, type Flyover } from './flyover'
-import { fps, heading, isWood, metres, swing, range, simulate, turn, type Chip, type Club, type Frame, type Shot, type Swing } from './physics'
+import { ballRadius, fps, heading, isWood, metres, swing, range, simulate, turn, type Chip, type Club, type Frame, type Shot, type Swing } from './physics'
 import { assess, gesture, held, read as readSwing, riskyPower, track, type Gesture, type Strike } from './skill'
 import { play, unlock } from './sound'
 import { uiScale } from './viewport'
@@ -37,6 +38,41 @@ type Playback = { shot: Shot; index: number; startTime: number; drive: boolean; 
 type Drag = { id: number; x: number; y: number; swing: Swing | null; gesture: Gesture; offset: number }
 
 const travelled = (h: Hole, p: Point) => h.markers ? String(Math.round(distance(h.tee, p))) : metres(p)
+
+function drawSwingClub(
+  ink: CanvasRenderingContext2D,
+  world: ReturnType<typeof createCourseWorld>,
+  hole: Hole,
+  origin: Point,
+  ball: Frame,
+  club: Club | null,
+  travel: number,
+  pose: { lag: number; alpha: number; blur: number; short: boolean },
+  trail: Frame[],
+  drop: number | null,
+  width: number,
+  height: number,
+) {
+  if (!club || pose.alpha < 0.01 || trail.length || drop !== null) return
+  const stance = world.project(origin.x, origin.y)
+  if (stance.depth < 0 || stance.depth > 1) return
+  const natural = ballRadius * Math.max(0.01, stance.scale)
+  const size = Math.min(height * 0.016, width * 0.032, Math.max(6.5, natural))
+  const enlarge = size / natural
+  const clubSize = Math.min(size * 2.7, ballRadius * enlarge * stance.scale * 2.05)
+  const stanceY = stance.y - clubSize * (lie(hole, origin) === 'Tee' ? 0.42 : 0.28)
+  const swingX = stance.x - clubSize * 1.18
+  ink.save()
+  ink.globalAlpha = pose.alpha
+  if (travel < -0.02) drawClub(ink, club, swingX, stanceY, clubSize, travel, pose)
+  if (travel < -0.02) {
+    const center = world.project(ball.x, ball.y, Math.max(0, ball.z))
+    const radius = Math.min(height * 0.016, Math.max(5.5, ballRadius * enlarge * center.scale))
+    drawBall(ink, center.x, center.y, radius, lie(hole, origin) === 'Tee')
+  }
+  if (travel >= -0.02) drawClub(ink, club, swingX, stanceY, clubSize, travel, pose)
+  ink.restore()
+}
 
 function impact(club: Club, strike: Strike, drive: boolean, muted: boolean) {
   const { quality } = strike
@@ -270,6 +306,7 @@ export function Field(props: Props) {
         ghost: playing || flying ? null : ghost, trail, tracer: flying?.kind === 'swing' ? flying.path : tracer, time, shake, bursts, marks, spray,
         read: readNow, drop })
       clearOverlay(ink, width, height)
+      drawSwingClub(ink, world, h, start, ball, club, travel, poseNow, trail, drop, width, height)
       if (tempo !== null && !flying) drawTempo(ink, Math.min(width - 44, width * 0.62), height * 0.62, 30, tempo, time)
       if (frame++ % 3 === 0 || aim) minimap(mini, view)
       const large = big.current?.getContext('2d')
